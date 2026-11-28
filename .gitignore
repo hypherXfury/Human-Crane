@@ -1,0 +1,61 @@
+# ---- Unity: generated, rebuilt when the project opens
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+
+# Unity Recorder videos (large; the GitHub limit is 100 MB per file). Copy them separately if needed.
+/[Rr]ecordings/
+
+# Asset meta data should only be ignored when the corresponding asset is also ignored
+!/[Aa]ssets/**/*.meta
+
+# IDE / generated project files (Unity regenerates them)
+.vs/
+.idea/
+.gradle/
+ExportedObj/
+.consulo/
+*.csproj
+*.unityproj
+*.sln
+*.slnx
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+
+# Unity crash reports, builds and packages
+sysinfo.txt
+crashlytics-build.properties
+*.apk
+*.aab
+*.unitypackage
+*.app
+
+# Addressables / Burst output
+/[Aa]ssets/[Ss]treamingAssets/aa.meta
+/[Aa]ssets/[Ss]treamingAssets/aa/*
+
+# Claude Code: personal, machine-specific permissions
+.claude/settings.local.json
+
+# The client's design documents stay out of the (public) repo: copy them to a new machine by hand
+/[Aa]ssets/Human_Crane_GDD.docx
+/[Aa]ssets/Human_Crane_GDD.docx.meta
+/[Aa]ssets/Human_Crane_Complete_GDD.pdf
+/[Aa]ssets/Human_Crane_Complete_GDD.pdf.meta

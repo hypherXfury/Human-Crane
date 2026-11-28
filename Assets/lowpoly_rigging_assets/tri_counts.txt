@@ -1,0 +1,6 @@
+SM_Crate: 640 tris
+SM_Winch: 1804 tris
+SM_Hook: 350 tris
+SM_Pulley_Single: 668 tris
+SM_Pulley_Double: 1068 tris
+SM_HookBlock: 806 tris
