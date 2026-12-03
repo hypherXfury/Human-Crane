@@ -459,7 +459,13 @@ namespace HumanCrane
             }
 
             Vector3 face = Vector3.zero;
-            if (winch != null)
+            CraneRig rig = CraneRig.Instance;
+            if (rig != null && rig.TryGetHookFacing(this, out Vector3 load))
+            {
+                // The crane's Hook holds the load in front of them: keep facing it while swinging.
+                face = load;
+            }
+            else if (winch != null)
             {
                 face = winch.transform.position - Body.position;
             }

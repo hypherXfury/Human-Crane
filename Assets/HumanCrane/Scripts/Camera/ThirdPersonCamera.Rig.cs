@@ -7,8 +7,14 @@ namespace HumanCrane
     /// and the Winch's "spotter view of the drop zone"):
     /// - Counterweight / Pivot / Winch: side-on view of the whole rig (beam, rope, hook). It follows the beam as it
     ///   turns and stays on the side it started on. Mouse swings it around a bit (±80°), wheel zooms.
-    /// - Hook: a steady camera on the hook player. It follows the swing softly, keeps the horizon level, and the
-    ///   mouse looks around.
+    /// - Hook: a steady camera on the hook player that keeps the horizon level (it never rolls, and only tilts between
+    ///   a few degrees and about 30° down) and looks a little past the hook toward what matters: the load to pick up,
+    ///   or, with a load on, the drop zone it goes to (client feedback: no more looking straight up or straight down).
+    ///   It turns slowly toward that target; the mouse looks around, and a couple of seconds after you let go of it,
+    ///   the view swings back.
+    /// - All rig views keep their distance: only the wheel zooms them (eased). They never jump in because something
+    ///   passed behind the camera or pull back by themselves (playtest: "the camera zooms in and out on its own"); a
+    ///   wall behind the camera is simply looked through.
     /// - Spotter: the drop zone from above and in front, with the load coming in (and its drop line). Whoever runs the
     ///   winch has it: the Winch, or the Hook when the winch is merged into the Hook (two players).
     /// Tab / Y steps through the views the part has: Hook → wide (side) → spotter; Winch → side → spotter.
@@ -18,16 +24,29 @@ namespace HumanCrane
     {
         [Header("Crane rig views")]
         [Tooltip("Distance (m) of the side-on view that frames the whole rig.")]
-        [SerializeField] float rigViewDistance = 15f;
-        [SerializeField] float rigViewMinDistance = 8f;
-        [SerializeField] float rigViewMaxDistance = 28f;
+        [SerializeField] float rigViewDistance = 11f;
+        [SerializeField] float rigViewMinDistance = 6f;
+        [SerializeField] float rigViewMaxDistance = 22f;
         [SerializeField] float rigViewPitch = 16f;
-        [Tooltip("Distance (m) of the Hook camera.")]
+        [Tooltip("Distance (m) of the Hook camera behind the hook (the wheel changes it when it doesn't run the winch).")]
         [SerializeField] float hookViewDistance = 5.5f;
+        [Tooltip("Farthest (m) the wheel zooms the Hook camera out.")]
+        [SerializeField] float hookViewMaxDistance = 12f;
+        [Tooltip("How far (m) past the hook, toward the load or the drop zone, the Hook camera looks. The camera's " +
+                 "distance never changes with it.")]
+        [SerializeField] float hookLookAhead = 1.5f;
+        [Tooltip("How quickly (1/s) a rig view eases to the distance the wheel picked.")]
+        [SerializeField] float rigZoomSharpness = 6f;
+        [Tooltip("Hook camera tilt (degrees, looking down): kept shallow so the horizon stays in view while you swing.")]
+        [SerializeField] float hookPitchMin = 4f;
+        [SerializeField] float hookPitchMax = 32f;
+        [SerializeField] float hookPitchStart = 16f;
+        [Tooltip("Seconds without mouse movement before the Hook camera swings back to look past you at the target.")]
+        [SerializeField] float hookRecenterDelay = 2f;
         [Tooltip("How quickly the Hook camera follows the swinging player (lower = steadier, less motion sickness).")]
         [SerializeField] float hookFollowSharpness = 3.5f;
         [Tooltip("Distance (m) of the spotter view from the drop zone.")]
-        [SerializeField] float spotterDistance = 10f;
+        [SerializeField] float spotterDistance = 8f;
         [Tooltip("How steeply (degrees) the spotter view looks down at the drop zone.")]
         [SerializeField] float spotterPitch = 42f;
 
@@ -40,9 +59,11 @@ namespace HumanCrane
         float rigSide = 1f;         // which side of the beam the side view looks from
         float rigBaseYaw;
         float rigYawOffset;
-        float rigDistance = -1f;
+        float rigDistance = -1f, rigDistanceNow = -1f;
         float hookDistance = -1f;
+        float spotDistanceShown = -1f;
         float spotYawOffset, spotPitchNow, spotDistanceNow = -1f;
+        float hookBaseYaw, hookYawOffset, hookPitchNow, hookFrameDistance, lastHookLook = -100f;
         Vector3 rigFocus;
 
         /// <summary>True while a crane rig view is on (the local player has a part).</summary>
@@ -117,16 +138,17 @@ namespace HumanCrane
                 rigSide = fromRight <= fromLeft ? 1f : -1f;
                 rigBaseYaw = beamYaw + 90f * rigSide;
                 rigYawOffset = Mathf.Clamp(Mathf.DeltaAngle(rigBaseYaw, yaw), -45f, 45f);
-                pitch = Mathf.Clamp(Mathf.Max(pitch, rigViewPitch), 5f, 55f);
+                pitch = Mathf.Clamp(Mathf.Max(pitch, rigViewPitch), 5f, 45f);
                 if (rigView == RigView.None) rigFocus = RigFocus(rig);
+                rigDistanceNow = rigDistance;
                 rigView = RigView.Side;
             }
 
             rigYawOffset = Mathf.Clamp(rigYawOffset + look.x, -80f, 80f);
-            pitch = Mathf.Clamp(pitch - look.y, 5f, 55f);
+            pitch = Mathf.Clamp(pitch - look.y, 5f, 45f);
             if (Mathf.Abs(wheel) > 0.01f)
             {
-                rigDistance = Mathf.Clamp(rigDistance - Mathf.Sign(wheel) * 1.2f, rigViewMinDistance, rigViewMaxDistance);
+                rigDistance = Mathf.Clamp(rigDistance - Mathf.Sign(wheel) * 1f, rigViewMinDistance, rigViewMaxDistance);
             }
 
             // Follow the beam round (softly), stay side-on to it.
@@ -134,10 +156,10 @@ namespace HumanCrane
             yaw = Mathf.Repeat(rigBaseYaw + rigYawOffset, 360f);
             rigFocus = Vector3.Lerp(rigFocus, RigFocus(rig), 1f - Mathf.Exp(-4f * dt));
 
+            // Fixed distance (only the wheel zooms, eased): no jumping in for whatever passes behind the camera.
+            rigDistanceNow = Mathf.Lerp(rigDistanceNow, rigDistance, 1f - Mathf.Exp(-rigZoomSharpness * dt));
             Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
-            Vector3 back = rotation * Vector3.back;
-            float distance = CastDistance(rigFocus, back, rigDistance);
-            transform.SetPositionAndRotation(rigFocus + back * distance, rotation);
+            transform.SetPositionAndRotation(rigFocus + rotation * Vector3.back * rigDistanceNow, rotation);
         }
 
         /// <summary>Between the post top and the tip, pulled down toward the hook: the whole rig in frame.</summary>
@@ -149,29 +171,72 @@ namespace HumanCrane
 
         void HookView(PlayerController player, Vector2 look, float wheel, float dt)
         {
-            Vector3 target = player.transform.position + Vector3.up * 1.2f;
+            CraneRig rig = CraneRig.Instance;
+            Vector3 hook = player.transform.position + Vector3.up * 1.2f;
+            bool hasTarget = HookFrameTarget(rig, hook, out Vector3 target);
+            Vector3 toTarget = target - hook;
+            var flat = new Vector3(toTarget.x, 0f, toTarget.z);
+            bool aim = hasTarget && flat.sqrMagnitude > 1f; // right above it: keep the current direction
+            float aimYaw = aim ? Mathf.Atan2(flat.x, flat.z) * Mathf.Rad2Deg : hookBaseYaw;
+
             if (rigView != RigView.Hook)
             {
-                rigFocus = target;
-                currentDistance = hookDistance;
-                pitch = Mathf.Clamp(pitch, -30f, 70f);
+                // Start where the camera already looks (no snap); it swings round to the target once the mouse rests.
+                hookBaseYaw = aim ? aimYaw : yaw;
+                hookYawOffset = Mathf.DeltaAngle(hookBaseYaw, yaw);
+                hookPitchNow = Mathf.Clamp(hookPitchStart, hookPitchMin, hookPitchMax);
+                hookFrameDistance = hookDistance;
+                rigFocus = hook;
+                lastHookLook = Time.time;
                 rigView = RigView.Hook;
             }
 
-            yaw = Mathf.Repeat(yaw + look.x, 360f);
-            pitch = Mathf.Clamp(pitch - look.y, -30f, 70f);
-            if (Mathf.Abs(wheel) > 0.01f) hookDistance = Mathf.Clamp(hookDistance - Mathf.Sign(wheel) * 0.6f, 3f, 12f);
+            if (Mathf.Abs(look.x) > 0.01f || Mathf.Abs(look.y) > 0.01f) lastHookLook = Time.time;
+            hookYawOffset = Mathf.DeltaAngle(0f, hookYawOffset + look.x);
+            hookPitchNow = Mathf.Clamp(hookPitchNow - look.y, hookPitchMin, hookPitchMax);
+            if (Time.time - lastHookLook > hookRecenterDelay) hookYawOffset = Mathf.Lerp(hookYawOffset, 0f, 1f - Mathf.Exp(-0.9f * dt));
+            if (Mathf.Abs(wheel) > 0.01f) hookDistance = Mathf.Clamp(hookDistance - Mathf.Sign(wheel) * 0.6f, 3f, Mathf.Max(3f, hookViewMaxDistance));
 
-            // Steady: follows the swinging player softly (softer still up and down), never rolls.
+            // Turn slowly toward the target, so a swinging hook doesn't spin the view.
+            hookBaseYaw = Mathf.LerpAngle(hookBaseYaw, aimYaw, 1f - Mathf.Exp(-1.2f * dt));
+            yaw = Mathf.Repeat(hookBaseYaw + hookYawOffset, 360f);
+            pitch = hookPitchNow;
+
+            // Look a little past the hook toward the target, from a fixed distance: the camera sits behind the hook, so
+            // the target ahead stays in frame, and the view never zooms by itself.
+            Vector3 focus = hasTarget ? hook + Vector3.ClampMagnitude(toTarget * 0.4f, hookLookAhead) : hook;
+            hookFrameDistance = Mathf.Lerp(hookFrameDistance, hookDistance, 1f - Mathf.Exp(-rigZoomSharpness * dt));
+
+            // Steady: follows softly (softer still up and down).
             float k = 1f - Mathf.Exp(-hookFollowSharpness * dt);
-            float kv = 1f - Mathf.Exp(-hookFollowSharpness * 0.7f * dt);
-            rigFocus = new Vector3(Mathf.Lerp(rigFocus.x, target.x, k), Mathf.Lerp(rigFocus.y, target.y, kv), Mathf.Lerp(rigFocus.z, target.z, k));
+            float kv = 1f - Mathf.Exp(-hookFollowSharpness * 0.6f * dt);
+            rigFocus = new Vector3(Mathf.Lerp(rigFocus.x, focus.x, k), Mathf.Lerp(rigFocus.y, focus.y, kv), Mathf.Lerp(rigFocus.z, focus.z, k));
 
-            Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
-            Vector3 back = rotation * Vector3.back;
-            float allowed = CastDistance(rigFocus, back, hookDistance);
-            currentDistance = allowed < currentDistance ? allowed : Mathf.MoveTowards(currentDistance, allowed, easeOutSpeed * dt);
-            transform.SetPositionAndRotation(rigFocus + back * currentDistance, rotation);
+            Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f); // never rolls: the horizon stays level
+            transform.SetPositionAndRotation(rigFocus + rotation * Vector3.back * hookFrameDistance, rotation);
+        }
+
+        /// <summary>
+        /// What the Hook camera keeps in frame besides the hook: with a load on, the drop zone it goes to; with empty
+        /// hands, the load to pick up. False when there is nothing (outside a job).
+        /// </summary>
+        static bool HookFrameTarget(CraneRig rig, Vector3 hook, out Vector3 target)
+        {
+            target = hook;
+            ChallengeManager manager = ChallengeManager.Instance;
+            bool job = manager != null && manager.IsSpawned && manager.Phase.Value == ChallengePhase.Running;
+            Load held = rig != null ? rig.VisibleHeldLoad : null;
+            if (held != null)
+            {
+                DeliveryZone zone = job ? manager.CurrentZone : null;
+                if (zone == null) return false;
+                target = zone.Center;
+                return true;
+            }
+            Load next = job ? manager.CurrentLoad : null;
+            if (next == null || next.IsBroken || next.IsPlaced) return false;
+            target = next.VisualCenter;
+            return true;
         }
 
         /// <summary>
@@ -189,6 +254,7 @@ namespace HumanCrane
                 spotYawOffset = 25f;
                 spotPitchNow = spotterPitch;
                 rigFocus = focus;
+                spotDistanceShown = spotDistanceNow;
                 rigView = RigView.Spotter;
             }
 
@@ -199,10 +265,9 @@ namespace HumanCrane
             rigFocus = Vector3.Lerp(rigFocus, focus, 1f - Mathf.Exp(-4f * dt));
             yaw = Mathf.Repeat(baseYaw + spotYawOffset, 360f);
             pitch = spotPitchNow;
+            spotDistanceShown = Mathf.Lerp(spotDistanceShown, spotDistanceNow, 1f - Mathf.Exp(-rigZoomSharpness * dt));
             Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
-            Vector3 back = rotation * Vector3.back;
-            float distance = CastDistance(rigFocus, back, spotDistanceNow);
-            transform.SetPositionAndRotation(rigFocus + back * distance, rotation);
+            transform.SetPositionAndRotation(rigFocus + rotation * Vector3.back * spotDistanceShown, rotation);
         }
     }
 }

@@ -1,4 +1,6 @@
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace HumanCrane
 {
@@ -51,8 +53,18 @@ namespace HumanCrane
         [SerializeField] float backdropDistance = 11f;
         [SerializeField] float backdropTurnSpeed = 6f;
 
+        [Header("Picture safety")]
+        [Tooltip("Turn broken pixels (NaN / infinitely bright) black before post-processing (URP's Stop NaN). On the Mac " +
+                 "a few such pixels on the truck's loads made bloom flood a third of the screen with white glare.")]
+        [SerializeField] bool stopBrokenPixels = true;
+        [Tooltip("The brightest value one pixel can feed into bloom. Normal colours here stay below 2, so 4 changes " +
+                 "nothing you'd see, but one over-bright pixel can't become a huge glare. 0 = keep the scene's bloom as it is.")]
+        [SerializeField] float bloomClamp = 4f;
+
         public float Yaw => yaw;
         public float Pitch => pitch;
+        /// <summary>Degrees of turn per unit of mouse movement (the demo run turns the camera with mouse-like input).</summary>
+        public float MouseSensitivity => mouseSensitivity;
 
         // A followed player moving further than this in one frame was teleported (respawn, restart): cut, don't glide.
         const float TeleportCutDistance = 4f;
@@ -74,6 +86,25 @@ namespace HumanCrane
             pitch = startPitch;
             zoom = cameraDistance;
             currentDistance = cameraDistance;
+            ApplyPictureSafety();
+        }
+
+        /// <summary>
+        /// Guards the picture against a few broken pixels. URP's Stop NaN pass turns NaN / infinite pixels black, and a
+        /// bloom clamp caps what any one pixel adds to bloom. Without them, a handful of bad pixels (playtest 12-03, on
+        /// the Mac: on the truck by the glass cabinet, gone once a load was touched) became a white glare a third of the
+        /// screen wide. The volume profile asset is not changed: Volume.profile is a copy for this play session.
+        /// </summary>
+        void ApplyPictureSafety()
+        {
+            if (stopBrokenPixels) GetComponent<Camera>().GetUniversalAdditionalCameraData().stopNaN = true;
+            if (bloomClamp <= 0f) return;
+            foreach (Volume volume in FindObjectsByType<Volume>())
+            {
+                if (volume.sharedProfile == null) continue;
+                if (!volume.profile.TryGet(out Bloom bloom)) continue;
+                if (!bloom.clamp.overrideState || bloom.clamp.value > bloomClamp) bloom.clamp.Override(bloomClamp);
+            }
         }
 
         void OnDestroy()
@@ -87,7 +118,8 @@ namespace HumanCrane
             LocalInput input = LocalInput.Instance;
 
             Vector2 look = input.LookDelta * mouseSensitivity + input.LookStick * (stickSensitivity * dt);
-            float wheel = CraneRig.LocalUsesWinchLever ? 0f : input.Zoom; // the wheel runs the crane winch instead
+            // Notches, not raw scroll: a trackpad scrolls a little every frame and would zoom on its own.
+            float wheel = CraneRig.LocalUsesWinchLever ? 0f : input.WheelNotch; // the wheel runs the crane winch instead
 
             PlayerController player = PlayerController.Local;
             if (player != null && UpdateRigCamera(player, input, look, wheel, dt)) return;

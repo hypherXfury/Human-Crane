@@ -19,7 +19,8 @@ namespace HumanCrane
     /// - Walkie-talkie: worn on the left hip, raised to the mouth with the left hand.
     ///
     /// Crane rig parts (<see cref="CraneRig"/>): the Hook grips the rope above the head (both hands while hanging, with
-    /// the Hang state if the controller has a "Hanging" bool), the Counterweight walks the beam with arms out and
+    /// the Hang state if the controller has a "Hanging" bool), or, holding a load, holds its strap in front with both
+    /// hands so the load hangs below the hands (the rope then holds the harness), the Counterweight walks the beam with arms out and
     /// crouches deep, the Pivot hugs the post, the Winch turns the drum's crank. Thrown off by a tip-over, a worker
     /// windmills their arms and tumbles head over heels until they land.
     ///
@@ -88,6 +89,8 @@ namespace HumanCrane
         bool hasMoveX, hasMoveZ, hasLocomotionSpeed, hasGrounded, hasVerticalSpeed, hasHanging;
         bool rigGripValid;
         Vector3 rigRopeGrip;
+        bool rigLoadGripValid;
+        Vector3 rigLoadGrip;
         float walkClipSpeed = 1.5f, runClipSpeed = 3.8f;
         int handsLayer = -1;
         float scale = 1f;
@@ -390,6 +393,7 @@ namespace HumanCrane
             CraneRig rig = CraneRig.Instance;
             RigPart part = player.RigPart;
             rigGripValid = false;
+            rigLoadGripValid = false;
 
             if (flailing)
             {
@@ -494,30 +498,44 @@ namespace HumanCrane
             {
                 case RigPart.Hook:
                 {
-                    // Hands on the rope above the head, along the rope up to the beam tip.
                     Vector3 shoulders = basePosition + Vector3.up * (1.45f * scale);
+                    Load held = rig.VisibleHeldLoad;
+                    mode = HandsMode.Grip;
+                    leftHandBusy = true;
+                    if (held != null)
+                    {
+                        // Holding a load: both hands on its strap in front, the load hanging below the hands. The rope
+                        // holds the harness on the upper back (RigVisuals draws it there).
+                        Vector3 hands = rig.HookHandsPoint(player);
+                        Vector3 ring = CraneRig.RingPoint(held);
+                        // Reach toward the strap, never further than an arm's length from the shoulders.
+                        Vector3 reach = Vector3.Lerp(hands, ring + Vector3.up * 0.12f, 0.35f) - shoulders;
+                        Vector3 grip = shoulders + Vector3.ClampMagnitude(reach, 0.66f * scale);
+                        rightTarget = Target(grip + right * (0.1f * scale), 1f);
+                        leftTarget = Target(grip - right * (0.1f * scale), 1f);
+                        rigLoadGripValid = true;
+                        lookTarget = ring;
+                        lookTargetWeight = 0.4f;
+                        break;
+                    }
+
+                    // Hands on the rope above the head, along the rope up to the beam tip (never above the tip).
                     Vector3 toTip = rig.Tip.position - shoulders;
                     Vector3 up = toTip.sqrMagnitude > 0.01f ? toTip.normalized : Vector3.up;
-                    Vector3 low = shoulders + up * (0.24f * scale) + forward * (0.08f * scale);
-                    Vector3 high = shoulders + up * (0.52f * scale) + forward * (0.06f * scale);
-                    mode = HandsMode.Grip;
+                    float room = Mathf.Max(0.05f, toTip.magnitude - 0.12f);
+                    Vector3 low = shoulders + up * Mathf.Min(0.24f * scale, room) + forward * (0.08f * scale);
+                    Vector3 high = shoulders + up * Mathf.Min(0.52f * scale, room) + forward * (0.06f * scale);
                     if (rig.IsHanging(player))
                     {
-                        leftHandBusy = true;
                         rightTarget = Target(high + right * (0.02f * scale), 1f);
                         leftTarget = Target(low - right * (0.02f * scale), 1f);
                     }
                     else
                     {
+                        leftHandBusy = false;
                         rightTarget = Target(low + right * (0.05f * scale), 1f); // one hand on the rope while on the ground
                     }
                     rigGripValid = true; // the rope is drawn into the right hand (LateUpdate)
-                    Load held = rig.VisibleHeldLoad;
-                    if (held != null)
-                    {
-                        lookTarget = CraneRig.RingPoint(held);
-                        lookTargetWeight = 0.35f;
-                    }
                     break;
                 }
                 case RigPart.Counterweight:
@@ -723,6 +741,10 @@ namespace HumanCrane
         {
             if (player == null) return;
             if (rigGripValid) rigRopeGrip = Palm(rightHand, rightPalm) + Vector3.up * (0.04f * scale); // the crane rope's end
+            if (rigLoadGripValid && leftHand != null && rightHand != null)
+            {
+                rigLoadGrip = Vector3.Lerp(Palm(leftHand, leftPalm), Palm(rightHand, rightPalm), 0.5f); // the load's strap
+            }
             RopeAttachPoint harness = player.Harness;
             Rope rope = player.HeldRope;
             bool holding = rope != null && harness != null &&
@@ -787,6 +809,13 @@ namespace HumanCrane
         {
             point = rigRopeGrip;
             return rigGripValid && rightHand != null;
+        }
+
+        /// <summary>The Hook player's hands holding a load's strap (the strap is drawn from here). This frame's value.</summary>
+        public bool TryGetRigLoadGrip(out Vector3 point)
+        {
+            point = rigLoadGrip;
+            return rigLoadGripValid && rightHand != null && leftHand != null;
         }
 
         /// <summary>Where the loose rope behind the hands ends (the rope's end hook hangs from here). This frame's value.</summary>

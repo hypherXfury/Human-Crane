@@ -4,11 +4,10 @@ namespace HumanCrane
 {
     /// <summary>
     /// Everything the crane rig draws (every peer, from replicated state only):
-    /// - the rope from the beam tip to the Hook player's hands (or the hook block), sagging when slack;
-    /// - the winch cable from the drum up the post and along the beam to the tip;
-    /// - the sling from the hook down to the load's attachment point;
-    /// - the balance gauge on a mast above the pivot (green / yellow / red, the needle moves toward the heavy end);
-    /// - the robot arm (yellow block) sliding on the back of the beam when nobody is the Counterweight;
+    /// - the one rope: from the winch drum up the post and along the beam to the tip, then down to the Hook player
+    ///   (their hands, or their harness while they hold a load) or the hook block, sagging when slack;
+    /// - the strap from the Hook's hands (or the hook block) down to the load's orange ring;
+    /// - the balance gauge on a short mast above the pivot (green / yellow / red, the needle moves toward the heavy end);
     /// - the winch drum turning as rope runs on and off it;
     /// - in the spotter view: a drop line from the load straight down to where it would land (green over the zone).
     /// Added automatically by <see cref="CraneRig"/>.
@@ -20,8 +19,8 @@ namespace HumanCrane
         const int RopePoints = 16;
         const float GaugeLength = 1.8f;
 
-        static readonly Color RopeColor = new Color(0.62f, 0.5f, 0.32f);
-        static readonly Color CableColor = new Color(0.18f, 0.18f, 0.2f);
+        static readonly Color RopeColor = new Color(0.62f, 0.5f, 0.32f);   // one natural fibre rope, drum to hook
+        static readonly Color BoardColor = new Color(0.18f, 0.18f, 0.2f);
         static readonly Color SlingColor = new Color(0.9f, 0.45f, 0.1f);
         static readonly Color Red = new Color(0.9f, 0.15f, 0.1f);
         static readonly Color Yellow = new Color(1f, 0.8f, 0.1f);
@@ -32,7 +31,7 @@ namespace HumanCrane
         readonly Vector3[] ropePoints = new Vector3[RopePoints];
         readonly Vector3[] cablePoints = new Vector3[4];
         readonly RaycastHit[] dropHits = new RaycastHit[16];
-        Transform gauge, needle, robotArm, dropRing;
+        Transform gauge, needle, dropRing;
         Material needleMaterial, dropMaterial, dropRingMaterial;
         float shownGauge;
         float lastRopeLength = -1f;
@@ -56,7 +55,7 @@ namespace HumanCrane
         {
             built = true;
             rope = Line("Crane Rope", 0.045f, RopeColor, RopePoints);
-            cable = Line("Winch Cable", 0.03f, CableColor, cablePoints.Length);
+            cable = Line("Crane Rope (drum to tip)", 0.04f, RopeColor, cablePoints.Length);
             sling = Line("Load Sling", 0.035f, SlingColor, 2);
             sling.enabled = false;
             drop = Line("Spotter Drop Line", 0.03f, Green, 2);
@@ -73,9 +72,9 @@ namespace HumanCrane
                 // Gauge on a short mast above the pivot, in the beam's plane (readable from either side).
                 gauge = new GameObject("Balance Gauge").transform;
                 gauge.SetParent(rig.BeamPivot, false);
-                gauge.localPosition = new Vector3(0f, 0.95f, 0.5f);
-                Block(gauge, "Mast", new Vector3(0f, -0.45f, 0f), new Vector3(0.06f, 0.6f, 0.06f), CableColor, false);
-                Block(gauge, "Board", Vector3.zero, new Vector3(0.05f, 0.34f, GaugeLength + 0.1f), CableColor, true);
+                gauge.localPosition = new Vector3(0f, 0.75f, 0.4f);
+                Block(gauge, "Mast", new Vector3(0f, -0.35f, 0f), new Vector3(0.05f, 0.45f, 0.05f), new Color(0.45f, 0.3f, 0.16f), false);
+                Block(gauge, "Board", Vector3.zero, new Vector3(0.05f, 0.34f, GaugeLength + 0.1f), BoardColor, true);
                 // -1..1 along the beam (z): red | yellow | green | yellow | red. Front heavy = toward the tip.
                 Segment(-1f, -0.8f, Red);
                 Segment(-0.8f, -0.5f, Yellow);
@@ -84,11 +83,6 @@ namespace HumanCrane
                 Segment(0.8f, 1f, Red);
                 needle = Block(gauge, "Needle", Vector3.zero, new Vector3(0.1f, 0.44f, 0.06f), Color.white, true);
                 needleMaterial = needle.GetComponent<Renderer>().sharedMaterial;
-
-                // Robot arm: stands in for a missing Counterweight.
-                robotArm = Block(rig.BeamPivot, "Robot Arm (AUTO)", Vector3.zero, new Vector3(0.5f, 0.5f, 0.5f), Yellow, false);
-                Block(robotArm, "Stripe", new Vector3(0f, 0f, 0f), new Vector3(1.02f, 0.25f, 1.02f), CableColor, false, true);
-                robotArm.gameObject.SetActive(false);
             }
         }
 
@@ -147,7 +141,6 @@ namespace HumanCrane
             DrawSling();
             DrawDropLine();
             UpdateGauge(dt);
-            UpdateRobotArm();
             SpinDrum();
         }
 
@@ -228,12 +221,19 @@ namespace HumanCrane
             rope.SetPositions(ropePoints);
         }
 
+        /// <summary>The same rope from the drum on the post, up the post, over the pivot and along the beam to the tip.</summary>
         void DrawCable()
         {
             if (rig.WinchDrum == null || rig.Turntable == null || rig.BeamPivot == null) return;
-            cablePoints[0] = rig.WinchDrum.position + Vector3.up * 0.3f;
-            cablePoints[1] = rig.BeamPivot.position + rig.Turntable.forward * 0.3f - Vector3.up * 0.2f;
-            cablePoints[2] = rig.BeamPivot.TransformPoint(new Vector3(0f, -0.2f, 1f));
+            Vector3 drum = rig.WinchDrum.position;
+            Vector3 up = rig.BeamPivot.position;
+            // Up the face of the post the drum is on, then onto the top of the beam.
+            Vector3 side = drum - rig.Turntable.position;
+            side.y = 0f;
+            side = side.sqrMagnitude > 1e-4f ? side.normalized * 0.16f : Vector3.zero;
+            cablePoints[0] = drum + Vector3.up * 0.12f;
+            cablePoints[1] = new Vector3(up.x, up.y - 0.25f, up.z) + side;
+            cablePoints[2] = rig.BeamPivot.TransformPoint(new Vector3(0f, 0.16f, 0.2f));
             cablePoints[3] = rig.Tip.position;
             cable.SetPositions(cablePoints);
         }
@@ -257,16 +257,6 @@ namespace HumanCrane
             bool red = Mathf.Abs(value) > 0.8f;
             bool blink = red && Mathf.Repeat(Time.time * 4f, 1f) > 0.5f;
             VisualUtil.SetColor(needleMaterial, blink ? Red : Color.white);
-        }
-
-        void UpdateRobotArm()
-        {
-            if (robotArm == null) return;
-            float distance = rig.AutoArm.Value;
-            bool show = distance >= 0f;
-            if (robotArm.gameObject.activeSelf != show) robotArm.gameObject.SetActive(show);
-            if (!show) return;
-            robotArm.localPosition = new Vector3(0f, rig.WalkwayHeight + 0.25f, -Mathf.Max(0.35f, distance));
         }
 
         void SpinDrum()

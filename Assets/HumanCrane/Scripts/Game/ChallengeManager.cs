@@ -326,9 +326,12 @@ namespace HumanCrane
                 return;
             }
 
-            // Delivery: inside the zone and nearly still for RequiredHoldTime seconds.
+            // Delivery: inside the zone and nearly still for RequiredHoldTime seconds. In a forgiving zone a wobble only
+            // runs the timer back slowly; leaving the zone starts it over.
             DeliveryZone zone = CurrentZone;
-            if (zone != null && zone.IsLoadInside(load) && zone.IsLoadSettled(load)) deliveryTimer += Time.deltaTime;
+            bool inside = zone != null && zone.IsLoadInside(load);
+            if (inside && zone.IsLoadSettled(load)) deliveryTimer += Time.deltaTime;
+            else if (inside && zone.Forgiving) deliveryTimer = Mathf.Max(0f, deliveryTimer - Time.deltaTime * 0.5f);
             else deliveryTimer = 0f;
 
             float progress = zone != null && zone.RequiredHoldTime > 0f ? Mathf.Clamp01(deliveryTimer / zone.RequiredHoldTime) : 0f;

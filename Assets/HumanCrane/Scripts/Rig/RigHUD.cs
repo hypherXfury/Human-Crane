@@ -4,10 +4,11 @@ using UnityEngine;
 namespace HumanCrane
 {
     /// <summary>
-    /// Crane rig HUD (IMGUI, every peer): the balance gauge (top middle) with the red countdown, the crew (who plays
-    /// which part, what is merged or automated), your part's controls, the hook rope, labels on the stations, the
-    /// "TIP-OVER 1/3" stamp and the crane-down banner, the spotter view's readout, and F2 debug numbers.
-    /// The hard-hat icons of the Tip-Over meter are drawn by <see cref="GameHUD"/> with <see cref="DrawHardHats"/>.
+    /// Crane rig HUD (IMGUI, every peer): the balance gauge (top middle) with the red countdown and, right under it, the
+    /// Tip-Over meter (hard hats: tip-overs left); the crew (who plays which part, what is merged); your part's controls
+    /// card (shown for a few seconds when you take a part, then folded to one line; F1 brings it back); the rope length;
+    /// labels on the stations (never under the prompt, never on top of each other); a warning while nobody is the
+    /// Counterweight; the "TIP-OVER 1/3" stamp and the crane-down banner; the spotter view's readout; F2 debug numbers.
     /// Added automatically by <see cref="CraneRig"/>.
     /// </summary>
     [RequireComponent(typeof(CraneRig))]
@@ -20,7 +21,6 @@ namespace HumanCrane
         static readonly Color Bad = new Color(1f, 0.35f, 0.25f);
         static readonly Color Neutral = new Color(0.9f, 0.9f, 0.9f);
         static readonly Color Panel = new Color(0f, 0f, 0f, 0.5f);
-        static readonly Color Auto = new Color(1f, 0.8f, 0.1f);
 
         public static readonly string[] HelpLines =
         {
@@ -28,24 +28,30 @@ namespace HumanCrane
             "",
             "Walk to a part, press E / X to take it. Hold R / B to get off.",
             "",
-            "COUNTERWEIGHT (ladder behind the post): balance the beam",
+            "COUNTERWEIGHT (pegs at the back of the post): you balance the beam",
             "   W / S  walk to the pivot / to the back end   (Shift: run)",
             "   C or Ctrl / R3  crouch: heavier    Space / A  hop: lighter",
-            "PIVOT (at the post): turn the crane",
+            "PIVOT (hug the post): turn the crane",
             "   A / D  turn    Hold Right Mouse / LT  brace (lock it)",
-            "WINCH (at the drum): raise / lower the hook   Tab / Y  spotter view",
+            "WINCH (the drum on the post): raise / lower the hook   Tab / Y  spotter view",
             "   W / S, mouse wheel, RT / LT",
-            "HOOK (the hook block on the rope): hang on and handle the load",
+            "HOOK (the hook block on the rope): hang on and carry the load",
             "   WASD  walk / swing    Space  push off a wall",
             "   E  grab / let go of the load    Tab / Y  wide view (spotter)",
             "F / D-pad right  swap parts with the crew (between lifts)",
             "",
             "2 players: the Counterweight also turns (A/D, Right Mouse),",
             "the Hook also runs the winch (wheel / triggers) and has the spotter view.",
+            "SOLO: climb on as the Counterweight. You also turn and winch (wheel),",
+            "and press E to hook the load when the hook block is on its orange ring.",
+            "Nobody on the back end = a load tips the crane. Leaning back lifts the tip.",
             "Red for 1.5 s and the crane goes over. 3 tip-overs and you're FIRED.",
             "Don't hit the client's car or the fence. The glass cabinet is FRAGILE.",
             "Hold Backspace: reset the load.  F2: rig numbers.  Esc: menu.",
         };
+
+        /// <summary>Seconds a part's full controls card stays up after you take the part (or press F1).</summary>
+        const float CardSeconds = 10f;
 
         static readonly Color HatYellow = new Color(1f, 0.82f, 0.1f);
         static Texture2D hatTexture;
@@ -57,6 +63,10 @@ namespace HumanCrane
         float scale = 1f;
         float screenW = 1920f;
         GUIStyle label, labelBold, small, smallBold, smallCenter, title, stamp, banner;
+        string cardKey;
+        float cardUntil;
+        readonly System.Collections.Generic.List<Rect> placedLabels = new System.Collections.Generic.List<Rect>(4);
+        readonly System.Collections.Generic.List<string> cardLines = new System.Collections.Generic.List<string>(8);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -83,6 +93,7 @@ namespace HumanCrane
             {
                 showDebug = !showDebug;
             }
+            if (LocalInput.Instance.HelpPressed) cardUntil = Time.time + CardSeconds; // F1: your part's card again
         }
 
         // ================================================================== notices
@@ -121,6 +132,10 @@ namespace HumanCrane
                     break;
                 case RigNotice.SwapNotNow: GameHUD.Toast("Swap parts between lifts: let go of the load first", Bad); FeedbackFX.PlayError(); break;
                 case RigNotice.Reseated: GameHUD.Toast($"Back on the crane as the {PartName(part)}", Good); break;
+                case RigNotice.HookBlockNotOnLoad:
+                    GameHUD.Toast("Lower the hook block onto the load's orange ring first (Tab: spotter view)", Bad);
+                    FeedbackFX.PlayError();
+                    break;
             }
         }
 
@@ -130,7 +145,7 @@ namespace HumanCrane
         /// The Tip-Over meter as hard hats (new GDD: "the three hard-hat icons top-left show the tip-overs left"):
         /// yellow = left, grey with a red cross = used. Returns the width drawn.
         /// </summary>
-        public static float DrawHardHats(Vector2 position, float height, int used, int max)
+        public static float DrawHardHats(Vector2 position, float height, int used, int max, float pulse = 0f)
         {
             Texture2D hat = HatTexture;
             float width = height * hat.width / hat.height;
@@ -140,6 +155,12 @@ namespace HumanCrane
             {
                 var rect = new Rect(x, position.y, width, height);
                 bool lost = i >= max - used;
+                if (pulse > 0f && i == max - used)
+                {
+                    // The hat just lost: pops up big and settles.
+                    float grow = 1f + 0.6f * pulse * Mathf.Abs(Mathf.Sin(pulse * 14f));
+                    rect = new Rect(rect.center.x - width * grow * 0.5f, rect.center.y - height * grow * 0.5f, width * grow, height * grow);
+                }
                 GUI.color = new Color(0f, 0f, 0f, 0.6f);
                 GUI.DrawTexture(new Rect(rect.x + 2f, rect.y + 2f, rect.width, rect.height), hat);
                 GUI.color = lost ? new Color(0.35f, 0.35f, 0.35f, 0.9f) : HatYellow;
@@ -271,7 +292,7 @@ namespace HumanCrane
         {
             ThirdPersonCamera view = ThirdPersonCamera.Instance;
             if (view == null || !view.InSpotterView) return;
-            var rect = new Rect(screenW * 0.5f - 300f, 146f, 600f, 34f);
+            var rect = new Rect(screenW * 0.5f - 300f, 196f, 600f, 34f);
             Box(rect, Panel);
             Shadow(rect, "SPOTTER VIEW: call the drop!   (Tab: next view)", smallCenter, Warn);
 
@@ -282,12 +303,19 @@ namespace HumanCrane
             Shadow(new Rect(g.x - 200f, g.y - 40f, 400f, 30f), text, smallCenter, visuals.DropInZone ? Good : Bad);
         }
 
+        /// <summary>
+        /// Top middle: the balance gauge, what to do about it, the Tip-Over meter (hard hats left), the red countdown,
+        /// and a warning while nobody stands on the back end.
+        /// </summary>
         void DrawGauge()
         {
             float value = rig.Gauge.Value;
+            float abs = Mathf.Abs(value);
             const float width = 560f;
             var bar = new Rect(screenW * 0.5f - width * 0.5f, 34f, width, 26f);
-            Box(new Rect(bar.x - 14f, 8f, bar.width + 28f, 82f), Panel);
+            ChallengeManager manager = ChallengeManager.Instance;
+            bool job = manager != null && manager.IsSpawned;
+            Box(new Rect(bar.x - 14f, 8f, bar.width + 28f, job ? 128f : 84f), Panel);
 
             // Zones: red | yellow | green | yellow | red (front heavy = right).
             Zone(bar, -1f, -0.8f, Bad);
@@ -298,27 +326,55 @@ namespace HumanCrane
 
             float clamped = Mathf.Clamp(value, -1f, 1f);
             float x = bar.x + (clamped + 1f) * 0.5f * bar.width;
-            bool red = Mathf.Abs(value) > 0.8f;
+            bool red = abs > CraneRig.RedZone;
             bool blink = red && Mathf.Repeat(Time.time * 4f, 1f) > 0.5f;
             Box(new Rect(x - 4f, bar.y - 6f, 8f, bar.height + 12f), blink ? Bad : Color.white);
 
             Shadow(new Rect(bar.x, 10f, 200f, 24f), "<< BACK HEAVY", small, Neutral);
             Shadow(new Rect(bar.xMax - 200f, 10f, 200f, 24f), "FRONT HEAVY >>", small, Neutral);
             string state = rig.IsTipping ? "OVER IT GOES!"
-                : red ? (value > 0f ? "TOO FRONT HEAVY! Counterweight back!" : "TOO BACK HEAVY! Counterweight in!")
-                : Mathf.Abs(value) > 0.5f ? "Careful..." : "BALANCED";
-            Shadow(new Rect(bar.x, bar.yMax + 2f, bar.width, 26f), state, smallCenter, red ? Bad : Mathf.Abs(value) > 0.5f ? Warn : Good);
+                : red ? (value > 0f ? "TOO FRONT HEAVY!  Counterweight: walk BACK" : "TOO BACK HEAVY!  Counterweight: walk IN")
+                : abs > 0.5f ? (value > 0f ? "Front heavy... careful" : "Back heavy... careful")
+                : abs > 0.2f ? (value > 0f ? "leaning front" : "leaning back")
+                : "BALANCED";
+            Shadow(new Rect(bar.x, bar.yMax + 2f, bar.width, 26f), state, smallCenter, red ? Bad : abs > 0.5f ? Warn : Good);
+
+            float y = bar.yMax + 32f;
+            if (job)
+            {
+                // The Tip-Over meter (new GDD "Shared failure"): one hard hat per tip-over left.
+                int max = manager.MaxTipOvers;
+                int used = Mathf.Clamp(manager.TipOvers.Value, 0, max);
+                float age = Time.time - stampStart;
+                float pulse = stampNumber > 0 && age >= 0f && age < 2.5f ? 1f - age / 2.5f : 0f;
+                const float hatHeight = 32f;
+                float hatsWidth = max * (hatHeight * 64f / 44f + 6f);
+                float left = screenW * 0.5f - (190f + hatsWidth) * 0.5f;
+                Shadow(new Rect(left, y, 184f, hatHeight), "TIP-OVERS LEFT", labelBold, used >= max - 1 && max > 1 ? Bad : Neutral);
+                DrawHardHats(new Vector2(left + 190f, y), hatHeight, used, max, pulse);
+                y += hatHeight + 8f;
+            }
 
             // Red countdown: it goes over when this fills up.
             float redTime = rig.RedTime.Value;
             if (redTime > 0.05f && !rig.IsTipping)
             {
                 float t = Mathf.Clamp01(redTime / Mathf.Max(0.1f, rig.RedTimeToTip));
-                var fill = new Rect(bar.x, bar.yMax + 30f, bar.width, 14f);
+                var fill = new Rect(bar.x, y + 4f, bar.width, 16f);
                 Box(fill, new Color(0.15f, 0.15f, 0.15f, 0.9f));
                 bool blinkFill = Mathf.Repeat(Time.time * 8f, 1f) > 0.5f;
                 Box(new Rect(fill.x, fill.y, fill.width * t, fill.height), blinkFill ? Bad : new Color(1f, 0.6f, 0.2f));
-                Shadow(new Rect(fill.x, fill.yMax, fill.width, 24f), "TIPPING!", smallCenter, Bad);
+                Shadow(fill, "TIPPING!", smallCenter, Color.white);
+                y += 24f;
+            }
+
+            // Nobody on the back end: say so (there is no robot arm; a load will tip it).
+            if (!rig.HasCounterweight && rig.AnySeatTaken && !rig.IsTipping)
+            {
+                bool on = Mathf.Repeat(Time.time * 1.5f, 1f) > 0.25f;
+                var warn = new Rect(screenW * 0.5f - 330f, y + 4f, 660f, 28f);
+                Box(warn, new Color(0.35f, 0.05f, 0.03f, 0.75f));
+                Shadow(warn, "Nobody on the COUNTERWEIGHT: a load will tip the crane!", smallCenter, on ? Bad : Color.white);
             }
         }
 
@@ -356,15 +412,21 @@ namespace HumanCrane
             else
             {
                 PlayerController merged = PlayerController.FindByClientId(rig.ControllerIdOf(part));
+                PlayerController blockUser = PlayerController.FindByClientId(rig.ControllerIdOf(RigPart.Winch));
                 if (merged != null)
                 {
                     text = "with " + merged.DisplayName + (merged == local ? " (you)" : "");
                     color = Color.Lerp(merged.PlayerColor, Neutral, 0.5f);
                 }
-                else if (part == RigPart.Counterweight && rig.AutoArm.Value >= 0f)
+                else if (part == RigPart.Counterweight)
                 {
-                    text = "AUTO (robot arm)";
-                    color = Auto;
+                    text = "nobody: a load tips it!";
+                    color = rig.AnySeatTaken ? Bad : Neutral;
+                }
+                else if (part == RigPart.Hook && blockUser != null)
+                {
+                    text = "hook block (" + blockUser.DisplayName + (blockUser == local ? ", you" : "") + ": E)";
+                    color = Color.Lerp(blockUser.PlayerColor, Neutral, 0.5f);
                 }
                 else
                 {
@@ -376,90 +438,125 @@ namespace HumanCrane
             y += 32f;
         }
 
+        /// <summary>
+        /// Your part's controls card: in full for <see cref="CardSeconds"/> after you take a part (or swap, or press F1),
+        /// then folded to one line with the rope length, so the screen isn't full of small text.
+        /// </summary>
         void DrawPart(PlayerController local)
         {
             RigPart part = rig.SeatOf(local.OwnerClientId);
+            if (part == RigPart.None)
+            {
+                cardKey = null;
+                return;
+            }
             bool turns = rig.Controls(local.OwnerClientId, RigPart.Pivot);
             bool winches = rig.Controls(local.OwnerClientId, RigPart.Winch);
+            bool hooksWithBlock = winches && rig.HookBlockInUse;
 
-            string heading;
-            string[] lines;
+            string heading = PartName(part);
+            if (turns && part != RigPart.Pivot) heading += " + PIVOT";
+            if (winches && part != RigPart.Winch) heading += " + WINCH";
+
+            string key = heading + (hooksWithBlock ? " block" : "");
+            if (key != cardKey)
+            {
+                cardKey = key;
+                cardUntil = Time.time + CardSeconds;
+            }
+
+            bool showsRope = winches || part == RigPart.Hook;
+            string rope = rig.WinchStalled.Value ? "TOO HEAVY for the winch!"
+                : $"Rope {rig.RopeLength.Value:0.0} m (of {rig.MaxRopeLength:0})";
+            Color ropeColor = rig.WinchStalled.Value ? Bad : Neutral;
+            const float width = 500f;
+
+            if (Time.time > cardUntil)
+            {
+                // Folded: who you are, the rope, and how to see the controls again.
+                var folded = new Rect(screenW - width - 20f, ReferenceHeight - 96f - 150f, width, 86f);
+                Box(folded, Panel);
+                Shadow(new Rect(folded.x + 14f, folded.y + 6f, width - 28f, 34f), "You: " + heading, title, local.PlayerColor);
+                string line = (showsRope ? rope + "     " : "") + "F1: controls";
+                Shadow(new Rect(folded.x + 14f, folded.y + 46f, width - 28f, 28f), line, smallBold, ropeColor);
+                return;
+            }
+
+            cardLines.Clear();
             switch (part)
             {
                 case RigPart.Counterweight:
-                    heading = turns ? "COUNTERWEIGHT + PIVOT" : "COUNTERWEIGHT";
-                    lines = turns
-                        ? new[] { "W / S  walk the beam (Shift: run)", "C / Ctrl  crouch: heavier   Space  hop: lighter",
-                            "A / D  turn the crane   Right Mouse  brace", "F  swap parts   Hold R  climb down" }
-                        : new[] { "W / S  walk the beam (Shift: run)", "C / Ctrl  crouch: heavier", "Space  hop: lighter for a moment",
-                            "F  swap parts   Hold R  climb down" };
+                    cardLines.Add("W / S  walk the beam (Shift: run)");
+                    cardLines.Add("C / Ctrl  crouch: heavier     Space  hop: lighter");
                     break;
                 case RigPart.Pivot:
-                    heading = "PIVOT";
-                    lines = new[] { "A / D  turn the crane", "Hold Right Mouse  brace (lock it)", "F  swap parts   Hold R / E  let go" };
+                    cardLines.Add("A / D  turn the crane     Hold Right Mouse  brace");
                     break;
                 case RigPart.Winch:
-                    heading = "WINCH / SPOTTER";
-                    lines = new[] { "W / S or Wheel  raise / lower the hook", "Tab  spotter view of the drop zone",
-                        "F  swap parts   Hold R / E  step away" };
+                    cardLines.Add("W / S or Wheel  raise / lower the hook");
                     break;
                 case RigPart.Hook:
-                    heading = winches ? "HOOK + WINCH" : "HOOK";
-                    lines = winches
-                        ? new[] { "WASD  walk / swing   Space  push off a wall", "Wheel / RT-LT  raise / lower yourself",
-                            "E  grab / let go   Tab  wide / spotter view", "F  swap parts   Hold R  unclip" }
-                        : new[] { "WASD  walk / swing   Space  push off a wall", "E  grab / let go of the load",
-                            "Tab  wide view", "F  swap parts   Hold R  unclip" };
+                    cardLines.Add("WASD  swing (walk while the rope is slack)");
+                    cardLines.Add("Space  push off a wall     E  grab / let go of the load");
                     break;
-                default:
-                    return;
             }
+            if (turns && part != RigPart.Pivot) cardLines.Add("A / D  turn the crane     Right Mouse  brace");
+            if (winches && part != RigPart.Winch) cardLines.Add("Wheel / RT-LT  raise / lower the hook");
+            if (hooksWithBlock) cardLines.Add("E  hook / unhook: hook block on the orange ring");
+            if (part == RigPart.Hook) cardLines.Add("Tab  views: hook / wide" + (winches ? " / spotter" : ""));
+            else if (winches) cardLines.Add("Tab  spotter view of the drop zone");
+            cardLines.Add("F  swap parts     Hold R  get off");
 
-            const float width = 470f;
-            float height = 52f + lines.Length * 28f + (part == RigPart.Hook || winches || part == RigPart.Winch ? 30f : 0f);
+            float height = 52f + cardLines.Count * 28f + (showsRope ? 30f : 0f);
             var panel = new Rect(screenW - width - 20f, ReferenceHeight - height - 150f, width, height);
             Box(panel, Panel);
             Shadow(new Rect(panel.x + 14f, panel.y + 6f, width - 28f, 34f), "You: " + heading, title, local.PlayerColor);
             float y = panel.y + 44f;
-            foreach (string line in lines)
+            foreach (string line in cardLines)
             {
                 Shadow(new Rect(panel.x + 14f, y, width - 28f, 28f), line, small, Color.white);
                 y += 28f;
             }
-            if (part == RigPart.Hook || winches || part == RigPart.Winch)
-            {
-                string rope = $"Rope {rig.RopeLength.Value:0.0} m (of {rig.MaxRopeLength:0})   pull {rig.TipPull.Value:0} N";
-                bool stalled = rig.WinchStalled.Value;
-                Shadow(new Rect(panel.x + 14f, y + 2f, width - 28f, 28f), stalled ? "TOO HEAVY for the winch!" : rope, smallBold,
-                    stalled ? Bad : Neutral);
-            }
+            if (showsRope) Shadow(new Rect(panel.x + 14f, y + 2f, width - 28f, 28f), rope, smallBold, ropeColor);
         }
 
+        /// <summary>
+        /// Station names near the rig (off the rig only). The one you aim at is left out (the prompt names it), and labels
+        /// that would land on top of each other are stacked instead.
+        /// </summary>
         void DrawWorldLabels(Camera cam, PlayerController local)
         {
             bool onRig = local != null && rig.SeatOf(local.OwnerClientId) != RigPart.None;
-            if (!onRig && local != null)
+            if (onRig || local == null) return;
+            PlayerInteraction interaction = PlayerInteraction.Local;
+            RigPart aimed = interaction != null ? interaction.RigTarget : RigPart.None;
+            placedLabels.Clear();
+            for (RigPart part = RigPart.Counterweight; part <= RigPart.Winch; part++)
             {
-                // Station names (only near the rig, so they don't clutter the street).
-                for (RigPart part = RigPart.Counterweight; part <= RigPart.Winch; part++)
-                {
-                    if (part == RigPart.Hook && rig.HookRider.Value != CraneRig.Nobody) continue;
-                    Vector3 station = rig.StationPoint(part);
-                    float distance = Vector3.Distance(local.transform.position, station);
-                    if (distance > 18f) continue;
-                    if (!WorldToGui(cam, station + Vector3.up * 0.6f, out Vector2 g)) continue;
-                    bool taken = rig.RiderOf(part) != CraneRig.Nobody;
-                    Color color = taken ? new Color(0.7f, 0.7f, 0.7f, 0.7f) : Warn;
-                    Shadow(new Rect(g.x - 120f, g.y - 14f, 240f, 28f), PartName(part), smallCenter, color);
-                }
+                if (part == aimed) continue;
+                if (part == RigPart.Hook && rig.HookRider.Value != CraneRig.Nobody) continue;
+                Vector3 station = rig.StationPoint(part);
+                float distance = Vector3.Distance(local.transform.position, station);
+                if (distance > 18f) continue;
+                if (!WorldToGui(cam, station + Vector3.up * 0.6f, out Vector2 g)) continue;
+                bool taken = rig.RiderOf(part) != CraneRig.Nobody;
+                Color color = taken ? new Color(0.7f, 0.7f, 0.7f, 0.7f) : Warn;
+                string text = PartName(part);
+                float textWidth = smallCenter.CalcSize(new GUIContent(text)).x + 16f;
+                var rect = new Rect(g.x - textWidth * 0.5f, g.y - 14f, textWidth, 28f);
+                for (int guard = 0; guard < 4 && Overlaps(rect); guard++) rect.y -= 30f;
+                placedLabels.Add(rect);
+                Shadow(rect, text, smallCenter, color);
             }
+        }
 
-            float arm = rig.AutoArm.Value;
-            if (arm >= 0f && rig.BeamPivot != null)
+        bool Overlaps(Rect rect)
+        {
+            foreach (Rect other in placedLabels)
             {
-                Vector3 block = rig.BeamPivot.TransformPoint(new Vector3(0f, rig.WalkwayHeight + 0.8f, -Mathf.Max(0.35f, arm)));
-                if (WorldToGui(cam, block, out Vector2 g)) Shadow(new Rect(g.x - 60f, g.y - 14f, 120f, 28f), "AUTO", smallCenter, Auto);
+                if (rect.Overlaps(other)) return true;
             }
+            return false;
         }
 
         void DrawDebug()
@@ -467,15 +564,19 @@ namespace HumanCrane
             Vector2 moments = rig.Moments.Value;
             float tilt = rig.BeamPivot != null ? Mathf.DeltaAngle(0f, rig.BeamPivot.localEulerAngles.x) : 0f;
             float yaw = rig.Turntable != null ? rig.Turntable.localEulerAngles.y : 0f;
+            float needed = Mathf.Max(0f, (moments.x - rig.SandbagMoment) / Mathf.Max(1f, rig.CounterweightMass));
+            float standing = Mathf.Max(0f, (moments.y - rig.SandbagMoment) / Mathf.Max(1f, rig.CounterweightMass));
             string[] lines =
             {
                 "RIG (F2)",
                 $"Gauge {rig.Gauge.Value:+0.00;-0.00}    tilt {tilt:+0.0;-0.0}°    yaw {yaw:0}°",
-                $"Front {moments.x:0} kg·m    back {moments.y:0} kg·m",
+                $"Front {moments.x:0} kg·m    back {moments.y:0} kg·m (sandbags {rig.SandbagMoment:0})",
                 $"Rope {rig.RopeLength.Value:0.00} m    pull {rig.TipPull.Value:0} N",
-                $"Robot arm {(rig.AutoArm.Value >= 0f ? rig.AutoArm.Value.ToString("0.00") + " m" : "off")}",
+                rig.HasCounterweight
+                    ? $"Counterweight at ~{standing:0.0} m, balanced at ~{needed:0.0} m (back end {rig.BackArmMax:0.0} m)"
+                    : $"No counterweight (balanced at ~{needed:0.0} m)",
             };
-            var panel = new Rect(20f, 300f, 430f, lines.Length * 26f + 16f);
+            var panel = new Rect(20f, 300f, 560f, lines.Length * 26f + 16f);
             Box(panel, new Color(0f, 0f, 0f, 0.7f));
             float y = panel.y + 8f;
             foreach (string line in lines)

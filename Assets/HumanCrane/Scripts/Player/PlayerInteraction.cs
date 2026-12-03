@@ -94,6 +94,7 @@ namespace HumanCrane
             {
                 RopeWinch operating = RopeWinch.FindOperatedBy(OwnerClientId);
                 if (part == RigPart.Hook) rig.RequestGrabRpc();                  // grab / let go of the load
+                else if (part != RigPart.None && UsesHookBlock(rig)) rig.RequestGrabRpc(); // no Hook player: hook / unhook
                 else if (part != RigPart.None) rig.RequestDismountRpc();         // E again = get off
                 else if (RigTarget != RigPart.None) rig.RequestMountRpc(RigTarget);
                 else if (operating != null) InteractRpc(new NetworkBehaviourReference(operating.Point)); // E again = stop
@@ -202,11 +203,28 @@ namespace HumanCrane
             return best < float.MaxValue;
         }
 
+        /// <summary>
+        /// No Hook player and this player runs the winch (solo: the player on the beam): E hooks / unhooks the load
+        /// with the hook block instead of getting off (hold R gets off). Every peer.
+        /// </summary>
+        bool UsesHookBlock(CraneRig rig)
+        {
+            return rig != null && rig.IsSpawned && rig.HookBlockInUse && rig.Controls(OwnerClientId, RigPart.Winch) && rig.HookBlock != null;
+        }
+
         /// <summary>Context prompt for the HUD (null when there is nothing to say).</summary>
-        public string GetPrompt(out Vector3 worldPosition)
+        public string GetPrompt(out Vector3 worldPosition) => GetPrompt(out worldPosition, out _);
+
+        /// <summary>
+        /// Context prompt for the HUD (null when there is nothing to say). <paramref name="fixedOnScreen"/>: show it at
+        /// a fixed spot on screen instead of at <paramref name="worldPosition"/> (the crane's stations, whose labels
+        /// it would otherwise cover).
+        /// </summary>
+        public string GetPrompt(out Vector3 worldPosition, out bool fixedOnScreen)
         {
             worldPosition = transform.position + Vector3.up * 2f;
-            string rigPrompt = GetRigPrompt(ref worldPosition);
+            fixedOnScreen = false;
+            string rigPrompt = GetRigPrompt(ref worldPosition, ref fixedOnScreen);
             if (rigPrompt != null) return rigPrompt;
             Rope held = controller.HeldRope;
 
@@ -269,8 +287,11 @@ namespace HumanCrane
             return null;
         }
 
-        /// <summary>Crane rig prompt: taking a part, or the Hook's grab / let go. Null when the rig has nothing to say.</summary>
-        string GetRigPrompt(ref Vector3 worldPosition)
+        /// <summary>
+        /// Crane rig prompt: taking a part, the Hook's grab / let go, or hooking a load with the hook block. Null when the
+        /// rig has nothing to say.
+        /// </summary>
+        string GetRigPrompt(ref Vector3 worldPosition, ref bool fixedOnScreen)
         {
             CraneRig rig = CraneRig.Instance;
             if (rig == null || !rig.IsSpawned) return null;
@@ -279,13 +300,12 @@ namespace HumanCrane
             if (part == RigPart.Hook)
             {
                 Load held = rig.VisibleHeldLoad;
-                Vector3 hands = transform.position + Vector3.up * rig.HookHeight;
                 if (held != null)
                 {
                     worldPosition = CraneRig.RingPoint(held) + Vector3.up * 0.4f;
                     return "[E] Let go of the " + held.DisplayName.ToLowerInvariant();
                 }
-                Load near = rig.FindGrabbableLoad(hands);
+                Load near = rig.FindGrabbableLoad(rig.HookHandsPoint(controller), rig.GrabRange);
                 if (near != null)
                 {
                     worldPosition = CraneRig.RingPoint(near) + Vector3.up * 0.4f;
@@ -293,10 +313,25 @@ namespace HumanCrane
                 }
                 return null;
             }
-            if (part != RigPart.None) return null; // the HUD shows the part's controls
+            if (part != RigPart.None)
+            {
+                // No Hook player: whoever runs the winch hooks the load with the hook block (E).
+                if (!UsesHookBlock(rig)) return null; // the HUD shows the part's controls
+                Load held = rig.VisibleHeldLoad;
+                if (held != null)
+                {
+                    worldPosition = CraneRig.RingPoint(held) + Vector3.up * 0.5f;
+                    return "[E] Unhook the " + held.DisplayName.ToLowerInvariant();
+                }
+                Load near = rig.FindGrabbableLoad(rig.HookBlock.VisualSlingPoint, rig.HookBlockGrabRange);
+                if (near == null) return null;
+                worldPosition = CraneRig.RingPoint(near) + Vector3.up * 0.5f;
+                return "[E] Hook the " + near.DisplayName.ToLowerInvariant();
+            }
 
             if (RigTarget == RigPart.None) return null;
             worldPosition = rigTargetPoint + Vector3.up * 0.5f;
+            fixedOnScreen = true;
             ulong rider = rig.RiderOf(RigTarget);
             if (rider != CraneRig.Nobody)
             {

@@ -6,8 +6,8 @@ namespace HumanCrane
     /// <summary>
     /// A part of the human crane a player can play (new GDD, "The crane parts"):
     /// Counterweight walks the back of the beam, Pivot turns the rig at the post, Hook hangs from the rope,
-    /// Winch raises and lowers the rope. Parts nobody plays are merged into a teammate's (Pivot → Counterweight,
-    /// Winch → Hook) or automated (Counterweight → robot arm).
+    /// Winch raises and lowers the rope. Pivot and Winch nobody plays are merged into a teammate's part (see
+    /// <see cref="CraneRig.ControllerIdOf"/>). The Counterweight is never automated: it is always a player.
     /// </summary>
     public enum RigPart : byte
     {
@@ -32,17 +32,17 @@ namespace HumanCrane
         RigDown,       // the crane is lying on its side after a tip-over
         Swapped,       // the crew swapped parts: you now play this part
         SwapNotNow,    // swapping is only allowed between lifts
-        Reseated       // back on your part after a tip-over
+        Reseated,      // back on your part after a tip-over
+        HookBlockNotOnLoad // no Hook player: the hook block isn't on a load's orange ring
     }
 
     /// <summary>
     /// Who was standing where when the crane went over (new GDD: "The results screen shows who was standing where
-    /// when it went over"). Players are stored by PlayerIndex: -1 = nobody, -2 = the robot arm.
+    /// when it went over"). Players are stored by PlayerIndex: -1 = nobody.
     /// </summary>
     public struct TipOverRecord : INetworkSerializable, IEquatable<TipOverRecord>
     {
         public const sbyte Nobody = -1;
-        public const sbyte RobotArm = -2;
 
         public float Seconds;              // on the job clock
         public sbyte Side;                 // +1 front heavy (the tip went down), -1 back heavy
@@ -50,7 +50,7 @@ namespace HumanCrane
         public bool LoadOnHook;
         public sbyte Counterweight, Pivot, Hook, Winch; // PlayerIndex of whoever drove each part
         public byte MergedMask;            // bit (1 << part) set when that part was merged into a teammate's
-        public float CounterweightDistance; // m behind the pivot (the robot arm's, if it was AUTO)
+        public float CounterweightDistance; // m behind the pivot
         public bool Crouched;
         public bool Hopping;
         public float HookHeight;           // m the Hook player was above the ground

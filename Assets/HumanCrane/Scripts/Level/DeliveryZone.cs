@@ -6,6 +6,8 @@ namespace HumanCrane
     /// Destination volume (GDD 7: "load enters and remains in destination volume").
     /// Uses a BoxCollider (set as trigger automatically) only for its shape. The load counts as delivered when
     /// its center stays inside and nearly still for <see cref="RequiredHoldTime"/> seconds.
+    /// A forgiving zone (the first lift of a job) doesn't start over when the load wobbles: while the load is inside
+    /// but moving, the timer only runs back slowly.
     /// In a crane job with several lifts, a zone only shows while its lift is the current one.
     /// </summary>
     [RequireComponent(typeof(BoxCollider))]
@@ -14,6 +16,8 @@ namespace HumanCrane
         [SerializeField] float requiredHoldTime = 3f;
         [Tooltip("The load must be slower than this (m/s) to count as placed.")]
         [SerializeField] float maxSettleSpeed = 0.75f;
+        [Tooltip("A wobble (the load still inside but moving) only slows the timer down instead of starting it over.")]
+        [SerializeField] bool forgiving;
         [Tooltip("Optional translucent mesh showing the destination (the 'destination ghost'). Tinted by delivery progress.")]
         [SerializeField] Renderer ghostRenderer;
         [SerializeField] Color idleColor = new Color(0.2f, 0.9f, 0.3f, 0.25f);
@@ -23,6 +27,7 @@ namespace HumanCrane
         Material ghostMaterial;
 
         public float RequiredHoldTime => requiredHoldTime;
+        public bool Forgiving => forgiving;
         public Vector3 Center => BoxVolume.Center(box != null ? box : GetComponent<BoxCollider>());
 
         void Awake()

@@ -405,13 +405,13 @@ The look is strongest with one Directional Light that casts shadows.
 and switches runtime materials back to URP Lit. Your settings are kept for next time. **Ctrl+Z does not undo Use Toon
 Shader.** Rebuilding the course (6.11) keeps the toon look, because it reuses the existing `M_*.mat` files.
 
-### 6.14 The Balcony Job: the human crane (new GDD, phases 1–3)
+### 6.14 The Balcony Job: the human crane (new GDD, phases 1–3; reworked 12-03)
 The new GDD (`Assets/Human_Crane_Complete_GDD.pdf`) turns the players into the crane. This is its first playable
 in graybox: one street, two loads, and the rig with all four parts. It lives in its own scene, so the Prototype
 scene and its rope course keep working. This section covers the rig and the parts; tip-overs, swapping parts and
-the whole job are in 6.15.
+the whole job are in 6.15, and what changed after the client's playtest is in 6.16.
 
-**Build it (once, and again after changing the layout):**
+**Build it (once, and again after changing the layout or updating the scripts):**
 1. **Human Crane → Balcony Job → Build Graybox Scene**. It creates `Assets/Scenes/BalconyJob.unity` from the
    Prototype scene's NetworkManager, UI, camera, light and GameSystem. It then adds the street, the crane, the hook
    block, and the crate from the old course, with an orange hook ring on top. The scene is saved and opened.
@@ -420,68 +420,107 @@ the whole job are in 6.15.
 4. Multiplayer Play Mode plays the scene that is open in the editor. To use it in a build, add `BalconyJob` to
    **File → Build Profiles → Scene List**.
 
-**The street:** a house with a 6.4 m second-floor balcony (two green delivery zones, behind a 0.75 m railing), a
-flatbed truck with the crate and the glass cabinet on it, a parked car in the swing path the short way round and a
-garden fence the long way round. The crane stands in the front yard. Its beam is 8.5 m up, 6 m out front and 4.8 m
-back. It starts pointing at the road, with the hook block lying on the lawn.
+**The crane** (the client's concept: "your friends ARE the crane"). Everything a crew could knock together in a
+front garden:
+- a **short wooden post** in a patch of dug-up lawn, wedged with stones;
+- a **wooden beam** rocking on a pin on top: **3.6 m up, 4.4 m out front, 3 m back**, with a plank nailed on the
+  back half to stand on and two sandbags tied under the back end;
+- **climbing pegs** up the back of the post, rope grips on its left side, a **hand winch drum** on its right side;
+- **one rope** from the drum, along the beam, over a small pulley at the tip, down to a small hook block.
+
+There is no steel tower, ladder, yellow turntable or robot arm any more. It starts pointing at the road, with the
+hook block lying on the lawn.
+
+**The street:** a house with a **raised front balcony**: a deck 0.8 m up, 7.2 m wide, behind a 0.4 m railing, with
+steps in the middle and two big green delivery zones. A flatbed truck (bed 0.8 m up) with the crate and the glass
+cabinet on it, about 4 m from the post. A parked car in the swing path the short way round, a garden fence the
+long way round.
+
+**Why the balcony is low.** The Hook player hangs between the rope and the load, and that uses up about 1.5–2 m of
+the lift (harness to feet, then the load below the hands). With a beam about 3 m up, as the client asked, a load
+can't get over a second-floor railing; that would need a beam about 8 m up, which is the tower the client didn't
+want. So the balcony is a raised deck at porch height. With the beam level and the rope reeled fully in, the
+crate clears the railing by about 0.3 m but the car's roof only just; leaning the beam back (the Counterweight
+walks back) lifts the tip, about 0.9 m at half a gauge back heavy. The tall cabinet needs that lean.
 
 **The parts.** Walk up to a part and press **E** to take it. Hold **R**, or press **E** again, to get off.
 
 | Part | Where you take it | Controls |
 |---|---|---|
-| **Counterweight** | ladder at the back of the post | **W / S** walk the beam (**Shift** run), **C / Left Ctrl** crouch = 25 % heavier, **Space** hop = weightless for 0.3 s |
-| **Pivot** | the post | **A / D** turn the crane, hold **Right Mouse** to brace (lock it) |
-| **Winch** | the drum at the foot of the post | **W / S** or **mouse wheel** raise / lower the hook |
-| **Hook** | the hook block on the rope | **WASD** walk (rope slack) / swing (hanging), **Space** push off a wall, **E** grab / let go of the load, **Tab** wide view |
+| **Counterweight** | the climbing pegs at the back of the post | **W / S** walk the plank (**Shift** run), **C / Left Ctrl** crouch = 25 % heavier, **Space** hop = weightless for 0.3 s |
+| **Pivot** | hug the post (its left side) | **A / D** turn the crane, hold **Right Mouse** to brace (lock it) |
+| **Winch** | the drum on the post (its right side) | **W / S** or **mouse wheel** raise / lower the hook |
+| **Hook** | the hook block on the rope | **WASD** walk (rope slack) / swing (hanging), **Space** push off a wall, **E** grab / let go of the load, **Tab** views |
 
-Gamepad: X take a part, hold B get off, LT brace, R3 crouch, **RT / LT raise / lower**, Y wide view.
+Gamepad: X take a part, hold B get off, LT brace, R3 crouch, **RT / LT raise / lower**, Y next view.
 
-**Two players** (the GDD's baseline). Parts nobody plays are merged into a teammate's part:
-- The Counterweight also turns the crane (**A / D**, Right Mouse).
-- The Hook also runs the winch (**mouse wheel** or triggers).
+**Parts nobody plays** are merged into a teammate's part:
+- **Pivot** → the Counterweight (**A / D**, Right Mouse), else the Winch.
+- **Winch** → the Hook (**mouse wheel** or triggers), else the Pivot, else the Counterweight.
+- **The Counterweight is never automated.** With nobody on the back end, a hanging Hook alone reads yellow and any
+  load tips the crane. The HUD warns about it.
 
-With a third player, they take the Winch. With four, every part is separate.
+**Two players** (the GDD's baseline): A is Counterweight + Pivot, B is Hook + Winch. A third player takes the Winch;
+with four, every part is separate.
 
-**No Counterweight?** A yellow robot arm (**AUTO**) slides along the beam to keep it level, so one person can try
-the rig alone. Switch it off on the CraneRig (**Auto Counterweight**) to feel the real balance.
+**Solo** (the GDD's tripod mode comes in phase 7; this keeps one player playable until then): climb the pegs as the
+Counterweight. You also turn (**A / D**) and run the winch (**mouse wheel** / triggers, as W / S walk the plank).
+With no Hook player, the **hook block** does the hooking: turn and lower it onto a load's orange ring, press **E**
+(*[E] Hook the crate*), reel in, walk back to balance, turn to the balcony, lower it in and press **E** to unhook.
+While you use the hook block, E hooks instead of getting off: hold **R** to get off.
 
-**Balance.** The gauge at the top of the screen, also shown on a mast above the pivot, runs from back heavy to
-front heavy. It is green in the middle, yellow from 50 % and red beyond 80 %.
+**Balance.** The gauge at the top of the screen, also shown on a short mast above the pivot, runs from back heavy
+to front heavy. It is green in the middle, yellow from 50 % and red beyond 80 %.
 - **Front side:** the rope's real pull at the tip counts. A load only weighs once it hangs on the rope, and a
   swinging load pulls harder.
-- **Back side:** the Counterweight's weight times their distance behind the pivot.
-- **Tilt:** the beam tilts toward the heavy side, up to 25°. Front heavy dips the hook by up to 2.5 m.
-- **Rough numbers:** the Hook alone needs the Counterweight about 2 m back. Hook plus crate needs the far end, or
-  crouching about 3.6 m back. An empty hook needs them in at the pivot.
+- **Back side:** the Counterweight's weight times their distance behind the pivot, plus the sandbags (they balance
+  a bare hook, nothing more).
+- **Tilt:** the beam tilts toward the heavy side, up to 25°. Front heavy dips the tip (and the load); back heavy
+  raises it.
+- **Rough numbers** (the Counterweight's distance behind the pivot for a level beam): the Hook alone about 1 m; the
+  Hook plus the crate about 2.2 m (1.8 m crouched); the Hook plus the cabinet about 1.8 m; solo, the hook block plus
+  the crate about 1 m. With nothing hanging on the rope, walking more than about 1 m back tips it backwards.
 - Red for 1.5 s and the crane goes over (6.15).
 
 **A lift, two players:**
-1. A climbs the ladder (Counterweight). B clips in at the hook block (Hook).
+1. A climbs the pegs (Counterweight). B clips in at the hook block (Hook).
 2. A turns the crane (A/D) toward the truck; the rope drags B along.
-3. B grabs the crate's orange ring (E) from beside the truck bed.
+3. B grabs the crate's orange ring (E) from beside the truck bed. The crate hangs from B's hands, in front of B's
+   legs.
 4. B scrolls up to reel in: B is lifted first, then the crate. A walks back as the gauge goes front heavy.
-5. A turns the crane round to the balcony: over the car (short way) or over the fence (long way). Don't touch either.
+5. A turns the crane round to the balcony: over the car (short way, lift high) or over the fence (long way). Don't
+   touch either.
 6. B lowers the crate over the railing into the left zone, sets it down and lets go (E).
 
-Three seconds still in the green zone and the lift is delivered. Then the glass cabinet (6.15).
+Two seconds in the green zone (2.5 s for the cabinet) and the lift is delivered. Then the glass cabinet (6.15).
 
 **Cameras.** Off the rig you have the normal over-the-shoulder view. On the Counterweight, Pivot or Winch you get
 a side view of the whole crane: it follows the beam, the mouse swings it round and the wheel zooms. The Hook gets
-a steady camera that follows the swing softly and keeps the horizon level. **Tab** steps through your part's
-views: Hook → wide (side) → spotter; Winch → side → spotter (6.15).
+a steady camera that never rolls and only tilts 4–32° down, so the horizon stays in view. It looks a little past
+you toward the target (the load to pick up, or the green zone once a load is on), turning slowly toward it. The
+mouse looks around; two seconds after you let go it swings back. **No crane view zooms by itself:** each keeps its
+distance (it looks through a wall behind it instead of jumping in), and only the wheel zooms, eased. Scrolling is
+read as wheel notches, at most one every 0.15 s, so a trackpad's smooth scroll and its glide can't run the zoom or
+the winch away (**Wheel Notch Interval / Amount**, on the `[LocalInput]` object in Play mode).
+**Tab** steps through your part's views: Hook → wide (side) → spotter; Winch → side → spotter (6.15).
 
 **Tuning** (all on the **CraneRig** object, with tooltips):
 
 | Setting | What it changes |
 |---|---|
-| Tolerance, Tip Pull Share, Counterweight Mass | How strict the balance is |
+| Tolerance, Tip Pull Share, Counterweight Mass, Sandbag Moment | How strict the balance is |
 | Max Tilt, Tilt Frequency | How the beam moves |
 | Max Turn Speed, Brace Hold, Yaw Inertia | How hard a swinging load drags the crane round |
-| Reel In / Pay Out Speed, Max Rope Length | The winch |
-| Grab Range, Sling Length | The hook |
+| Reel In / Pay Out Speed, Min / Max Rope Length | The winch |
+| Hold Height, Hold Reach, Grab Range, Sling Length | Where the Hook holds a load, and how close they must be to grab it |
+| Hook Block Grab Range | How close the hook block must be to a ring to hook it (no Hook player) |
+| Red Cooldown Rate | How fast the red timer runs down again (lower = swings that keep touching red add up) |
 
-Swing strength and push-off are on the Player prefab: **Hook Swing Force**, **Hook Push Off Speed**. **F2** shows
-the live numbers: gauge, tilt, both turning forces, rope length and pull.
+Hook camera: **Hook View Distance / Max Distance**, **Hook Look Ahead**, **Hook Pitch Min / Max / Start**, **Hook
+Recenter Delay**, and **Rig Zoom Sharpness** (how fast any crane view eases to a new zoom), on the camera's **Third
+Person Camera**. Swing strength and push-off are on the Player prefab: **Hook Swing Force**,
+**Hook Push Off Speed**. **F2** shows the live numbers: gauge, tilt, both turning forces, the sandbags, where the
+Counterweight stands and where they'd balance, rope length and pull.
 
 ### 6.15 The Balcony Job: tip-overs, swapping parts and the whole job (phases 4–5)
 Same scene, same menu: run **Human Crane → Balcony Job → Build Graybox Scene** again after updating the scripts
@@ -491,6 +530,11 @@ Same scene, same menu: run **Human Crane → Balcony Job → Build Graybox Scene
 
 The cabinet glass is a flat, unlit tint. The first version was shiny and flared into a white glare next to the
 crate. **Human Crane → Balcony Job → Refresh Graybox Materials** fixes an existing scene without rebuilding it.
+On the Mac the glare came back with the unlit glass (playtest 12-03): a few broken pixels (NaN / infinitely
+bright) by the cabinet, which bloom spreads over a third of the screen; they vanish once a load is touched. In Play
+mode the camera now guards against it (Main Camera → Third Person Camera → *Picture safety*: **Stop Broken Pixels**
+on, **Bloom Clamp** 4). The guard does not run outside Play mode, so the glare can still show there. To hide it
+there too, tick **Clamp** under Bloom on the Global Volume and set it to 4.
 
 **The job, start to finish** (GDD "First playable: the Balcony Job"):
 1. **Crew up.** The HUD says *Climb on to choose your parts*. The clock starts when the first worker takes a part.
@@ -513,21 +557,24 @@ That's the Challenge's **Only Fragile Loads Break** switch; turn it off for the 
 
 **Tip-over** (on the CraneRig, header *Tip-over*). The gauge red for **1.5 s** (the bar under the gauge fills and
 the warning beeps speed up) and the crane goes over:
-- **The beam:** falls like a seesaw toward the heavy side to 68°, bounces and lies there.
+- **The beam:** falls like a seesaw toward the heavy side until that end hits the ground (about 52° front down,
+  68° back down), bounces and lies there.
 - **The crew:** everyone on it is launched, windmilling and tumbling. The Counterweight flies highest when the
-  back end whips up. The Pivot and Winch are knocked off the turntable. The Hook drops, or is yanked up.
+  back end whips up. The Pivot and Winch are knocked off the post. The Hook drops, or is yanked up.
 - **The load:** drops off the hook and takes **15%** damage. Its fall does no more damage.
-- **On screen:** a *TIP-OVER 1/3* stamp, a comic crash, and a hard hat on the HUD (top left) goes grey.
+- **On screen:** a *TIP-OVER 1/3* stamp, a comic crash, and one of the hard hats under the gauge (*TIP-OVERS
+  LEFT*) pops off and goes grey.
 - **After 4 s:** the crane stands up again pointing at the load, the load is back at the start of the lift, and
   everyone is back on their part. The Hook player stands beside the load. There are 2 s of grace before it can
   go over again.
 
 **Swap parts (F / D-pad right)**, between lifts (nothing on the hook). Everyone moves on to the next part the crew
 holds: with two players, Counterweight ↔ Hook, so A and B swap jobs and places. Alone, you hop between the
-Counterweight and the Hook. After each lift the HUD suggests it.
+Counterweight and the Hook (as the Hook alone nobody holds the back end, so any load tips it: lift solo as the
+Counterweight with the hook block, 6.14). After each lift the HUD suggests it.
 
-**Spotter view (Tab)** for whoever runs the winch: the Winch, or the Hook in two-player mode, where the winch is
-merged into the Hook. It shows the drop zone from above, from the crane's side. While a load hangs on the hook,
+**Spotter view (Tab)** for whoever runs the winch: the Winch, the Hook in two-player mode (the winch is merged
+into the Hook), or the Counterweight when playing solo. It shows the drop zone from above, from the crane's side. While a load hangs on the hook,
 a line drops from it to where it would land: **green** over the zone, **red** if not, with the height to go.
 
 **Protected things:** hitting the **parked car** costs 150 points and the **garden fence** 75. The car honks and
@@ -544,6 +591,70 @@ flashes red and everyone sees *You hit the client's car! −150*. One crash coun
   **Max Tip Overs** (Challenge); **Tip Over Penalty** (ChallengeManager).
 - **How easily it goes red:** **Tolerance** (CraneRig). Higher is more forgiving.
 - **The cabinet:** **Safe Impact Speed** 1.6 m/s, **Damage Per Impact Speed** 22 (on the Glass Cabinet's Load).
+- **The crate:** **Safe Impact Speed** 2.5 m/s, **Damage Per Impact Speed** 8, not fragile (on the Crate's Load).
+- **Delivery:** **Required Hold Time**, **Max Settle Speed**, **Forgiving** (on each Delivery Zone).
+
+### 6.16 Client feedback 12-03: the crew IS the crane
+The client's first playtest of the Balcony Job said the core idea was missing: it looked like players riding a
+steel tower crane. These are the changes, by the client's numbering. Rebuild the scene after updating the scripts
+(6.14, "Build it"), then run Build Worker Animator Controllers and, for the toon look, Use Toon Shader.
+
+1. **The rig is the concept now:** a short wooden post, a beam 3.6 m up, one rope, and the players' bodies as the
+   parts (6.14). The yellow turntable, the ladder, the steel tower and the robot arm are gone. The Counterweight is
+   always a player standing on the beam.
+2. **Balance tension.** Nothing balances for you any more: the sandbags only cancel a bare hook, so a hanging Hook
+   needs the Counterweight about 1 m back and the Hook plus the crate about 2.2 m back. Walking, crouching, hopping
+   and a swinging load all move the gauge; too far either way goes red. The red timer now runs down only as fast as
+   it fills (**Red Cooldown Rate** 1), so a load that keeps swinging into the red adds up.
+3. **Tip-over meter and strikes are visible.** Under the gauge: *TIP-OVERS LEFT* with three hard hats (the newest
+   lost one pops off), the red countdown bar, and a blinking warning when nobody stands on the back end. The seesaw
+   tip and the launch are in 6.15; on the short beam it stops where the end hits the ground (about 52° at the front).
+4. **Delivery is easier.** Two big zones on a low balcony: the crate's zone is 2.9 × 2 × 1.9 m and needs 2 s, the
+   cabinet's 2.6 × 2 × 1.8 m and 2.5 s. They are **forgiving**: a load that wobbles a little inside only slows the
+   count down instead of starting it over (DeliveryZone → **Forgiving**).
+5. **Damage feedback.** Every hit on a load pops up where it happened: *thud* / *CRUNCH!* on the crate, *clink* /
+   *CRACK!* on the glass, with the percentage. The panel at the top left shows the current load's damage bar, and a
+   hard hit on a fragile load warns *The glass cabinet cracked! Gently!*. The crate was wrongly marked FRAGILE (an
+   old Prototype setting); it now dents and costs points but doesn't fail the job. A drop of more than about 0.3 m
+   (2.5 m/s) damages it.
+6. **Camera while hanging.** The Hook camera never rolls and only tilts 4–32° down, so it can't look at the sky or
+   straight down. It keeps the hook and the target (the load, or the zone once a load is on) in frame (6.14,
+   "Cameras").
+7. **Prompt labels.** The crane's part labels only show while you're off the rig. The one you're aiming at hides
+   and its *[E] Take the …* prompt sits at a fixed spot on screen. Labels that would overlap stack.
+8. **Less text.** Your part's full controls card shows for 10 s after you take a part, then folds to one line
+   (*F1: controls*). The objective sentence shows for 12 s at the start and at each new lift. **F1** brings both
+   back.
+9. **The load hangs from the Hook's hands,** 0.7 m in front of them at waist height (CraneRig → **Hold Height**,
+   **Hold Reach**). The Hook keeps facing it, both hands reach down to the strap, and the rope moves to their
+   harness while they hold a load, so they can no longer end up standing on the crate.
+
+**Solo is playable** (6.14, "Solo"): climb on as the Counterweight, turn and winch yourself, and hook loads with the
+hook block (E).
+
+### 6.17 Recording a demo video (F9: the scripted demo run)
+For a gameplay video without playing it by hand (the client asked for one; a trackpad is too fiddly for a clean
+run). **F9** plays the solo lift by itself through the normal controls, as if keys were pressed, so everything on
+screen is the real game. It takes about a minute:
+1. a fresh job, a look at the crane, a walk round to the pegs, *[E] Take the COUNTERWEIGHT*;
+2. raise the hook block, turn to the truck, lower onto the crate's ring, *[E] Hook the crate*;
+3. reel in while walking back to balance, swing past the car to the balcony, lower into the green zone: *LIFT 1 DONE*;
+4. hook the glass cabinet, lift it, then run to the back end: red, tip-over, a hard hat lost, the cabinet cracks;
+   the crane stands itself up.
+
+**To record** (keyboard and a few trackpad clicks):
+1. Open `BalconyJob.unity`. Set the Game view to **1920×1080**, and in its toolbar set the play dropdown (*Play
+   Focused*) to **Play Maximized**.
+2. Press **Play**, type a name, **Host** alone (no one else joined; Multiplayer Play Mode players off).
+3. **Cmd+Shift+5** → *Record Entire Screen* (or *Record Selected Portion* around the Game view) → **Record**.
+4. Click into the Game view once, then press **F9**. Don't touch anything: your keys and trackpad are ignored while
+   it drives (Esc still opens the menu; F9 stops it).
+5. When the toast says *Demo run finished*, stop the recording (the stop button in the menu bar, or
+   **Cmd+Ctrl+Esc**). The video is saved on the Desktop.
+
+If a step takes far too long (something changed in the scene or the tuning), it stops and the toast says which step.
+F9 again starts over from a fresh job. Tell the client it is an automated run of the real game. Tuning: the
+`[DemoPilot]` object in Play mode (lean while carrying, carry height, timeouts).
 
 ---
 
@@ -643,33 +754,34 @@ relay server. (If you added the old `Human Crane host (UDP 7777)` firewall rule,
 ### 7.5 What to check: the Balcony Job crane (6.14)
 Open `BalconyJob.unity`. Use Multiplayer Play Mode with Player 2 for the two-player checks.
 
-**Rig spike (phase 1).** The GDD gate: host and client agree on tilt and load position, with no jitter at 8 m rope.
-- [ ] Solo: clip in as the Hook, grab the crate, scroll up. The robot arm (AUTO) slides back, the gauge stays near
-      green and the beam barely tilts.
-- [ ] Switch **Auto Counterweight** off on the CraneRig and repeat: the beam dips front-down to about 25°, the
-      gauge goes red and the crate drops back toward the truck.
+**The rig (phase 1, reworked 12-03).** The GDD gate: host and client agree on tilt and load position, with no jitter.
+- [ ] The crane is a short wooden post with a wooden beam on top (about 3.6 m up), climbing pegs, a winch drum on
+      the post and one rope to a small hook block. No tower, ladder, yellow turntable or robot arm anywhere.
+- [ ] The rope runs from the drum up the post, along the top of the beam, over the tip pulley and down.
 - [ ] Two windows: the beam's tilt and turn, the rope and the crate look the same in both. Nothing shakes with the
-      rope paid fully out (8 m) or while the crate swings.
+      rope paid fully out (5 m) or while the crate swings.
 
 **Counterweight + Pivot (phase 2).**
-- [ ] E at the ladder puts you on the back walkway. W / S walks the beam (Shift runs), and the side camera shows
-      the whole crane.
-- [ ] Walking back makes the gauge go back heavy and the beam tilt back.
+- [ ] E at the pegs puts you on the back plank, just behind the post. W / S walks the plank (Shift runs), and the
+      side camera shows the whole crane.
+- [ ] With nothing on the rope, walking back makes the gauge go back heavy and the beam tilt back (tip up). About
+      1 m back it goes red; stay there 1.5 s and it tips over backwards.
 - [ ] Crouching (C) and hopping (Space) visibly change the gauge. Hopping briefly drops your weight to zero.
 - [ ] Alone on the Counterweight, A / D turns the crane. The rope drags a Hook player standing on the ground along.
 - [ ] Right Mouse brace stops the turn. A crate swinging hard can still drag the crane round slowly.
-- [ ] A second player at the post takes over turning. The Counterweight's A / D then does nothing.
-- [ ] Hold R climbs down: you're at the foot of the ladder with the normal camera.
+- [ ] A second player hugging the post takes over turning. The Counterweight's A / D then does nothing.
+- [ ] Hold R climbs down: you're at the foot of the pegs with the normal camera.
 
 **Hook + Winch (phase 3).**
 - [ ] E at the hook block clips you in; the block disappears into your hands. With a slack rope you can walk around
       under the tip.
 - [ ] Scrolling up (the merged winch) lifts you. You hang with both hands on the rope and your legs dangling (after
-      rebuilding the animator).
-- [ ] WASD swings you. Space next to the house wall or the truck pushes you off.
-- [ ] E within reach of the crate's orange ring grabs it: an orange sling appears. Reeling in lifts you first, then
-      the crate, which comes up under your feet.
-- [ ] Lower the crate over the balcony railing into the green zone and let go (E). After 3 seconds: DELIVERED.
+      rebuilding the animator). The gauge leans front heavy until the Counterweight walks back about 1 m.
+- [ ] WASD swings you. Space next to the house wall, the balcony or the truck pushes you off.
+- [ ] E within reach of the crate's orange ring grabs it: an orange strap runs from your hands down to the ring.
+      Reeling in lifts you first, then the crate, which hangs in front of your legs, never under your feet. You
+      keep facing it, and the rope moves to your back.
+- [ ] Lower the crate over the balcony railing into the green zone and let go (E). After 2 seconds: DELIVERED.
 - [ ] A third player at the drum takes over the winch (W / S or the wheel). The Hook's wheel then zooms its camera.
 - [ ] Hold R unclips you: you drop, the hook block reappears on the rope, and a held crate stays on the rope.
 - [ ] Backspace resets the crate to the truck and lets go of it. Retry on the end screen resets the whole crane.
@@ -677,11 +789,11 @@ Open `BalconyJob.unity`. Use Multiplayer Play Mode with Player 2 for the two-pla
 ### 7.6 What to check: tip-overs and the whole job (6.15)
 **Tip-over and two-player feel (phase 4).** The GDD gate: in a two-player test, tip-overs get unprompted laughs and
 both players want to swap.
-- [ ] Climb on as the Counterweight with an empty hook and walk to the back end. The gauge goes red and the beams
+- [ ] Climb on as the Counterweight with an empty hook and walk back (about 1 m). The gauge goes red and the beeps
       speed up. After 1.5 s the beam slams down at the back, you're thrown off and the stamp says *TIP-OVER 1/3*.
 - [ ] Hook plus crate with the Counterweight near the pivot: the beam goes over front first. The Counterweight is
       catapulted up and flips, and the crate drops (it loses about 15%, no more for the fall).
-- [ ] In both windows: the crash, the stamp, one hard hat greyed (top left) and *Back on in 3*. After 4 s the crane
+- [ ] In both windows: the crash, the stamp, one hard hat under the gauge popping off and greying, and *Back on in 3*. After 4 s the crane
       is up, pointing at the crate on the truck, and both players are back on their parts.
 - [ ] Right after the reset it can't go over again for 2 s.
 - [ ] The beam creaks louder the further the gauge is off-centre. Soft beeps in the yellow, fast rising beeps in
@@ -698,12 +810,48 @@ both players want to swap.
 - [ ] The cabinet: tap it against the truck or the railing. It clinks and cracks appear on the glass near the hit.
       Bang it hard (or tip over three times with it on the hook): it shatters, *Glass Cabinet shattered!*, FAILED.
 - [ ] Swing the crate into the parked car: honk, the car flashes, *You hit the client's car! −150*. The fence: −75.
-- [ ] As the Winch, or the Hook in two-player mode, Tab to the spotter view. The drop line goes green over the
+- [ ] As the Winch, the Hook in two-player mode, or solo on the Counterweight, Tab to the spotter view. The drop line goes green over the
       zone, with the height to go.
 - [ ] Deliver both: *JOB DONE!* with the grade, damage per load, tip-overs, protected hits and who stood where.
 - [ ] Three tip-overs: the third crash, then *FIRED!* with the sad trombone. The crane stays down until Retry.
 - [ ] Let the 10 minutes run out: *Time ran out.*
 - [ ] Retry resets everything: both loads on the truck, the hats back, the clock waiting for the crew.
+
+### 7.7 What to check: client feedback 12-03 (6.16)
+Rebuild the scene first (6.14, "Build it"). Numbers follow the client's list.
+- [ ] **1. Concept:** a short wooden post, a beam about 3.6 m up, one rope; players stand on, hug, crank and hang
+      from it. No robot arm or *AUTO* anywhere, even with nobody on the back end.
+- [ ] **2. Tension:** two players, Hook plus crate. The gauge doesn't stay *BALANCED* by itself: it leans front heavy
+      as the crate lifts, the Counterweight has to walk back about 2 m, and swinging the crate pushes it yellow.
+      Overdo either and it goes red; 1.5 s of red tips it.
+- [ ] **3. Tip-over meter:** under the gauge, *TIP-OVERS LEFT* with three hard hats; one pops off at each tip-over.
+      The seesaw tip throws the crew. Three and you're FIRED.
+- [ ] **4. Delivery:** lower the crate into the left zone and let it wobble a little: the delivery bar slows down
+      but doesn't restart. Settled for 2 s: DELIVERED. Time the first delivery; it should take well under the
+      clock.
+- [ ] **5. Damage:** drop the crate from about 1 m: a *CRUNCH! −N%* pops up where it hit and the top-left panel's
+      damage bar fills. The crate no longer says FRAGILE. Tap the cabinet: *clink*; hit it hard: *CRACK!* plus a
+      warning.
+- [ ] **6. Camera:** hang as the Hook and swing hard, and move the mouse up and down to its limits: the view never
+      rolls, never looks at the sky or straight down, and keeps you plus the crate (or, once it is on, the green
+      zone) in frame. Let go of the mouse: after 2 s it swings back to that view.
+- [ ] **Camera zoom (playtest 12-03):** in every crane view (side, Hook, spotter) the distance stays put while the
+      crane turns, the hook swings or a load moves, even when the side view passes behind the house, the truck or a
+      tree. Only scrolling zooms it, in smooth steps. On a trackpad, a flick zooms a few steps and stops.
+- [ ] **7. Labels:** walk around the post. The part labels never sit on top of each other, the one you aim at hides,
+      and its *[E] Take the …* prompt shows at a fixed spot on screen. On the rig there are no part labels.
+- [ ] **8. Text:** take a part: the full controls card shows for about 10 s, then folds to one line. The objective
+      sentence shows for about 12 s, then goes. F1 brings them back.
+- [ ] **9. Hook pose:** with the crate on, the Hook hangs from the rope by the back, holds the strap in front, and
+      the crate hangs in front of their legs. Landing it on the balcony never leaves the Hook standing on it.
+- [ ] **No glare (playtest 12-03):** press Play and look at the truck before touching anything. There is no big
+      white glow around the glass cabinet or the crate. (Outside Play mode it can still show; see 6.15.)
+- [ ] **Demo run (6.17):** host alone, press F9. It runs to *Demo run finished* in about a minute without stopping
+      early: crate delivered (*LIFT 1 DONE*), cabinet hooked, tip-over, crane back up. Your keys do nothing meanwhile;
+      F9 stops it and hands the controls back.
+- [ ] **Solo:** host alone, climb the pegs. Turn with A / D, lower the hook block onto the crate's ring with the
+      wheel, E (*[E] Hook the crate*), reel in while walking back, turn to the balcony, lower it into the zone, E to
+      unhook. The lift is delivered. Hold R gets you off.
 
 ---
 
@@ -725,13 +873,15 @@ both players want to swap.
 | Push-to-talk (only if chosen in the Esc menu; default is open mic) | hold V | hold D-pad down |
 | Mute / unmute microphone | M | D-pad up |
 | Menu + mouse cursor + sound / voice settings | Esc | Start |
-| Controls help | F1 | — |
+| Controls help (on the crane: also your part's card again) | F1 | — |
 | **Crane:** take / leave a part | E / hold R | X / hold B |
+| **Crane:** hook / unhook a load with the hook block (no Hook player; you run the winch, e.g. solo) | E | X |
 | **Crane:** crouch (Counterweight) | C or Left Ctrl | click the right stick |
-| **Crane:** raise / lower the hook (when you run the winch from the Hook) | mouse wheel | RT / LT |
+| **Crane:** raise / lower the hook (when you run the winch from another part, e.g. the Hook or solo) | mouse wheel | RT / LT |
 | **Crane:** next camera view (wide, spotter) | Tab | Y |
 | **Crane:** swap parts with the crew (between lifts) | F | D-pad right |
 | **Crane:** rig numbers | F2 | — |
+| Scripted demo run, for recording (host alone, Balcony Job) | F9 (again: stop) | — |
 
 **Rope rules:** a rope runs from what you attached it to into your hands (your harness).
 Pressing **E** on a free socket or anchor while holding a rope **ties it off** there; the slack is taken in, so
@@ -824,6 +974,7 @@ use as a pivot. Delivery zone at the end of the second leg. Budget 4, rope lengt
 | Same-PC test: "No same-PC test host found" | Press *Same-PC test → Host* in one window before *Join* in the others. It only works between windows on one PC. |
 | Client movement feels slightly delayed | Expected: the host simulates everyone (GDD 10). Raise NetworkManager **Tick Rate** to 50–60. |
 | Camera clips into the platform | Normal at extreme angles. Zoom with the mouse wheel. |
+| A huge white glow around one object | Broken pixels made bigger by bloom. Check that Main Camera → Third Person Camera → **Stop Broken Pixels** is ticked and **Bloom Clamp** is 4 (Play mode). Still there? Click the object in the Scene view and tell me its name. |
 | HUD says "No microphone found" / mic bar never moves | Windows **Settings → Privacy & security → Microphone**: allow microphone access *and* "Let desktop apps access your microphone". Pick the right mic in Esc → Voice (click the mic name). |
 | Others hear me cut in and out | Esc → Voice: lower the **Activation threshold** (yellow line should sit just above your idle level), or raise **Mic boost**, or switch to push-to-talk. |
 | Echo: others hear themselves through me | Use headphones (there is no echo cancellation). |

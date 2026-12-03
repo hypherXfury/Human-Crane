@@ -4,21 +4,26 @@ using UnityEngine;
 namespace HumanCrane
 {
     /// <summary>
-    /// The human crane (new GDD: "The crane parts", "Rig physics model"). A beam on a post, turned by the Pivot,
-    /// balanced by the Counterweight walking its back end, with one winch rope from the beam tip down to the Hook.
+    /// The human crane (new GDD: "The crane parts", "Rig physics model"; client feedback 12-03: "your friends ARE the
+    /// crane": a short wooden post, a beam about 3 m up, one rope, and the players' bodies as the parts). A wooden beam
+    /// on a post, turned by the Pivot, balanced by the Counterweight walking its back end, with one rope from the beam
+    /// tip down to the Hook.
     ///
     /// Balance: the beam's tilt comes from the turning force about the pivot,
-    ///   M_net = (rope pull at the tip × share) × L_tip + swing − counterweight mass × distance − beam correction,
+    ///   M_net = (rope pull at the tip × share) × L_tip + swing − counterweight mass × distance − sandbags,
     /// shown as a gauge from -1 (back heavy) to +1 (front heavy). The rope pull is measured by the rope solver, so a
-    /// load only counts once it actually hangs on the rope, and a swinging load pulls harder. The beam tilt is a damped
-    /// spring toward the gauge (max 25°); it is not a free rigidbody.
+    /// load only counts once it actually hangs on the rope, and a swinging load pulls harder. The sandbags lashed to the
+    /// back end balance a bare hook; anything heavier needs a player on the back end. The beam tilt is a damped spring
+    /// toward the gauge (max 25°); it is not a free rigidbody. Leaning back raises the tip (and the load).
     ///
     /// Parts: players take one by walking up to it and pressing E (hold R / E again to get off). A part nobody plays is
-    /// merged into a teammate's (Pivot → the Counterweight's A/D, Winch → the Hook's wheel / triggers), and an empty
-    /// Counterweight is a robot arm that slides to keep the beam level (so the rig works with any number of players).
+    /// merged into a teammate's: the Pivot into the Counterweight (else the Winch), the Winch into the Hook (else the
+    /// Pivot, else the Counterweight). The Counterweight is never automated: with nobody on the back end a load tips the
+    /// crane. A crew without a Hook (solo: one player on the beam does Counterweight + Pivot + Winch) hooks loads with the
+    /// hook block: whoever runs the winch presses E when the block is on a load's orange ring.
     /// Counterweight, Pivot and Winch players ride the rig: the host places them from the rig's pose every step.
     /// The Hook player stays a normal physics body: the rope holds their harness (walk when it is slack, swing when it
-    /// lifts them), and the load they grab hangs below their feet on a short sling.
+    /// lifts them), and the load they grab hangs from their hands, in front of their legs (not under their feet).
     ///
     /// Host only simulates. Clients see the turntable and beam through NetworkTransforms on those children, players
     /// through their own NetworkTransforms, and the gauge, rope length and seats through NetworkVariables.
@@ -46,35 +51,36 @@ namespace HumanCrane
         [Tooltip("Where the rope leaves the front end of the beam (child of the beam pivot).")]
         [SerializeField] Transform tip;
         [SerializeField] Transform winchDrum;
-        [Tooltip("Foot of the ladder: walk here and press E to climb on as the Counterweight.")]
+        [Tooltip("Foot of the post at the back (climbing pegs): walk here and press E to climb on as the Counterweight.")]
         [SerializeField] Transform counterweightStation;
         [Tooltip("Where the Pivot player stands, hugging the post.")]
         [SerializeField] Transform pivotStation;
         [Tooltip("Where the Winch player stands, at the drum.")]
         [SerializeField] Transform winchStation;
         [SerializeField] RigHook hookBlock;
-        [Tooltip("Riders on the rig don't collide with these (post, deck, beam, walkway, drum).")]
+        [Tooltip("Riders on the rig don't collide with these (post, beam, walkway, drum, base stones).")]
         [SerializeField] Collider[] rigColliders;
 
         [Header("Beam")]
-        [Tooltip("Height (m) of the walkway the Counterweight stands on, above the beam pivot.")]
-        [SerializeField] float walkwayHeight = 0.21f;
-        [Tooltip("Closest (m) the Counterweight can stand to the pivot.")]
-        [SerializeField] float backArmMin = 0.6f;
+        [Tooltip("Height (m) of the plank the Counterweight stands on, above the beam pivot.")]
+        [SerializeField] float walkwayHeight = 0.17f;
+        [Tooltip("Closest (m) the Counterweight can stand to the pivot (also where they climb on).")]
+        [SerializeField] float backArmMin = 0.35f;
         [Tooltip("Farthest (m) the Counterweight can stand behind the pivot (the back end).")]
-        [SerializeField] float backArmMax = 4.6f;
-        [Tooltip("The beam never tilts more than this (degrees).")]
+        [SerializeField] float backArmMax = 2.8f;
+        [Tooltip("The beam never tilts more than this (degrees). Front heavy dips the tip, back heavy raises it.")]
         [SerializeField] float maxTilt = 25f;
         [Tooltip("How quickly the beam follows the balance (spring frequency, rad/s).")]
         [SerializeField] float tiltFrequency = 2.2f;
         [SerializeField, Range(0.1f, 1.5f)] float tiltDampingRatio = 0.55f;
 
         [Header("Balance (kg·m)")]
-        [Tooltip("Turning force (kg·m) for a full gauge. Beyond 80% of it the gauge is red.")]
+        [Tooltip("Turning force (kg·m) for a full gauge. Beyond 80% of it the gauge is red. Higher = more forgiving. " +
+                 "At 150, one metre of the Counterweight's walk moves the gauge 0.6.")]
         [SerializeField] float tolerance = 150f;
-        [Tooltip("Share of the rope's real pull that counts toward the balance (lets one person balance a person " +
-                 "plus a load; lower = more forgiving).")]
-        [SerializeField, Range(0.05f, 1f)] float tipPullShare = 0.4f;
+        [Tooltip("Share of the rope's real pull that counts toward the balance. Tuned so the Hook alone needs the " +
+                 "Counterweight about 1 m back, the Hook plus the crate about 2.2 m back (crouched: 1.8 m).")]
+        [SerializeField, Range(0.05f, 1f)] float tipPullShare = 0.41f;
         [Tooltip("How heavy (kg) a player on the back end counts.")]
         [SerializeField] float counterweightMass = 90f;
         [Tooltip("Crouching makes the Counterweight this much heavier (GDD: +25%).")]
@@ -85,64 +91,68 @@ namespace HumanCrane
         [SerializeField] float swingFactor = 0.6f;
         [Tooltip("Seconds the swing effect takes to build up and die down.")]
         [SerializeField] float swingSmoothing = 0.6f;
-        [Tooltip("Fixed correction (kg·m, + = front heavy) so an empty beam sits level.")]
-        [SerializeField] float beamCorrection = 0f;
+        [Tooltip("Sandbags lashed to the back end (kg·m, back heavy). They balance a bare hook, so the beam doesn't " +
+                 "dip with nobody on it, but nothing heavier: any load needs a player on the back end.")]
+        [SerializeField] float sandbagMoment = 35f;
         [Tooltip("Smoothing (s) of the measured rope pull.")]
         [SerializeField] float pullSmoothing = 0.12f;
-
-        [Header("Robot arm (when nobody plays the Counterweight)")]
-        [SerializeField] bool autoCounterweight = true;
-        [Tooltip("The robot arm counts like a person of this mass (kg).")]
-        [SerializeField] float autoArmMass = 90f;
-        [Tooltip("How fast (m/s) the robot arm slides along the beam.")]
-        [SerializeField] float autoArmSpeed = 2.5f;
 
         [Header("Turning (Pivot)")]
         [Tooltip("Where the beam points when a job starts (degrees, 0 = +Z).")]
         [SerializeField] float startYaw = 180f;
         [Tooltip("Fastest turn (degrees per second).")]
-        [SerializeField] float maxTurnSpeed = 22f;
+        [SerializeField] float maxTurnSpeed = 24f;
         [SerializeField] float turnAcceleration = 30f;
         [Tooltip("How hard (deg/s²) the rig holds still with nobody pushing it.")]
         [SerializeField] float idleHold = 20f;
         [Tooltip("How hard (deg/s²) the rig holds still while the Pivot braces (right mouse). A wild swing can still beat it.")]
         [SerializeField] float braceHold = 70f;
         [Tooltip("Rotational inertia (kg·m²): how much a sideways rope pull at the tip turns the rig.")]
-        [SerializeField] float yawInertia = 9000f;
+        [SerializeField] float yawInertia = 6500f;
 
         [Header("Winch")]
-        [SerializeField] float minRopeLength = 0.5f;
-        [SerializeField] float maxRopeLength = 8f;
+        [SerializeField] float minRopeLength = 0.45f;
+        [SerializeField] float maxRopeLength = 5f;
         [Tooltip("Rope length (m) at the start of a job (long enough for the hook block to lie on the ground).")]
-        [SerializeField] float startRopeLength = 8f;
-        [SerializeField] float reelInSpeed = 1.1f;
-        [SerializeField] float payOutSpeed = 1.6f;
+        [SerializeField] float startRopeLength = 3.6f;
+        [SerializeField] float reelInSpeed = 1f;
+        [SerializeField] float payOutSpeed = 1.4f;
         [Tooltip("Above this rope pull (N) the winch can't raise the hook any further.")]
         [SerializeField] float maxReelForce = 4200f;
 
         [Header("Hook & load")]
-        [Tooltip("Height (m) of the Hook player's harness (where the rope holds them) above their feet.")]
-        [SerializeField] float hookHeight = 1.15f;
-        [Tooltip("How close (m) the Hook player's hands must be to a load's attachment point to grab it.")]
-        [SerializeField] float grabRange = 2.2f;
-        [Tooltip("The load hangs this far (m) below the Hook player's feet once lifted.")]
-        [SerializeField] float slingLength = 0.35f;
-        [Tooltip("How fast (m/s) the sling shortens to that once the Hook player is off the ground.")]
+        [Tooltip("Height (m) of the Hook player's harness (where the rope holds them, upper back) above their feet.")]
+        [SerializeField] float hookHeight = 1.45f;
+        [Tooltip("Height (m) above the Hook player's feet of their hands holding a load.")]
+        [SerializeField] float holdHeight = 1.2f;
+        [Tooltip("How far (m) in front of the Hook player their hands hold a load: it hangs below their hands, in front " +
+                 "of their legs, so they never end up standing on it.")]
+        [SerializeField] float holdReach = 0.7f;
+        [Tooltip("How close (m) the Hook player's hands must be to a load's orange ring to grab it.")]
+        [SerializeField] float grabRange = 1.6f;
+        [Tooltip("Crew without a Hook player: how close (m) the hook block must be to a load's orange ring to hook it (E).")]
+        [SerializeField] float hookBlockGrabRange = 1.1f;
+        [Tooltip("Length (m) of the strap from the hands (or the hook block) down to the load's ring once lifted.")]
+        [SerializeField] float slingLength = 0.2f;
+        [Tooltip("How fast (m/s) the strap shortens to that once the Hook player is off the ground.")]
         [SerializeField] float slingReelSpeed = 0.6f;
 
         [Header("Riders")]
         [Tooltip("How close (m) you must be to a part's station to take it.")]
-        [SerializeField] float mountRange = 2.6f;
-        [SerializeField] float beamWalkSpeed = 1.5f;
+        [SerializeField] float mountRange = 2.4f;
+        [SerializeField] float beamWalkSpeed = 1.3f;
         [Tooltip("Walking the beam with Left Shift held (GDD: the Counterweight sprints back before the rig tips).")]
-        [SerializeField] float beamRunSpeed = 3f;
+        [SerializeField] float beamRunSpeed = 2.6f;
         [SerializeField] float hopHeight = 0.35f;
 
         [Header("Tip-over (new GDD: red for 1.5 s and it goes over)")]
         [SerializeField] bool tipOvers = true;
         [Tooltip("Seconds the gauge may stay red (beyond 80%) before the crane tips over.")]
         [SerializeField] float redTimeToTip = 1.5f;
-        [Tooltip("How far (degrees) the beam goes over, like a seesaw hitting its stop.")]
+        [Tooltip("How fast the red timer runs down again once out of the red (× real time). Lower = swings that keep " +
+                 "touching the red add up.")]
+        [SerializeField] float redCooldownRate = 1f;
+        [Tooltip("How far (degrees) the beam goes over, like a seesaw hitting its stop. Less if an end hits the ground first.")]
         [SerializeField] float tipOverAngle = 68f;
         [Tooltip("How fast the beam falls over (deg/s²).")]
         [SerializeField] float tipAcceleration = 160f;
@@ -153,7 +163,7 @@ namespace HumanCrane
         [Tooltip("Seconds after a reset (or a job start) before the crane can go over again.")]
         [SerializeField] float tipGraceTime = 2f;
         [Tooltip("How hard (m/s) the Counterweight is launched when the back end flies up.")]
-        [SerializeField] float launchSpeed = 8.5f;
+        [SerializeField] float launchSpeed = 7.5f;
         [Tooltip("How hard (m/s) the Pivot and Winch are knocked off the turntable.")]
         [SerializeField] float knockSpeed = 3.5f;
         [Tooltip("Damage (of the load's 100) a load on the hook takes in a tip-over. Its fall does no more damage.")]
@@ -176,9 +186,7 @@ namespace HumanCrane
         /// <summary>Rope pull at the tip (N).</summary>
         public NetworkVariable<float> TipPull = new NetworkVariable<float>(0f);
         public NetworkVariable<bool> WinchStalled = new NetworkVariable<bool>(false);
-        /// <summary>Robot arm distance (m) behind the pivot, or -1 while a player is the Counterweight.</summary>
-        public NetworkVariable<float> AutoArm = new NetworkVariable<float>(-1f);
-        /// <summary>x = front turning force, y = back turning force (kg·m), for the HUD / debug view.</summary>
+        /// <summary>x = front turning force, y = back turning force incl. the sandbags (kg·m), for the HUD / debug view.</summary>
         public NetworkVariable<Vector2> Moments = new NetworkVariable<Vector2>(Vector2.zero);
         public NetworkVariable<NetworkObjectReference> HeldLoad = new NetworkVariable<NetworkObjectReference>();
         /// <summary>The crane is going over / lying on its side (until it resets).</summary>
@@ -210,7 +218,17 @@ namespace HumanCrane
         public float MaxRopeLength => maxRopeLength;
         public float HookHeight => hookHeight;
         public float GrabRange => grabRange;
+        public float HookBlockGrabRange => hookBlockGrabRange;
         public float MountRange => mountRange;
+        public float SandbagMoment => sandbagMoment;
+        public float CounterweightMass => counterweightMass;
+        /// <summary>True when a player stands on the back end (every peer). Without one, a load tips the crane.</summary>
+        public bool HasCounterweight => IsSpawned && CounterweightRider.Value != Nobody;
+        /// <summary>
+        /// No Hook player: whoever runs the winch hooks loads with the hook block (E). Solo, that is the player on
+        /// the beam (every peer).
+        /// </summary>
+        public bool HookBlockInUse => IsSpawned && HookRider.Value == Nobody;
         /// <summary>Where the beam points, flattened (rendered pose).</summary>
         public Vector3 BeamForwardFlat => Flat(turntable != null ? turntable.forward : transform.forward, Vector3.forward);
 
@@ -224,7 +242,6 @@ namespace HumanCrane
         Vector3 pullForce;     // smoothed rope force on the tip (N)
         float lastTension;     // this step's rope tension (N)
         float swingKg;
-        float autoMoment;      // robot arm (kg·m)
         float cwDistance = 1f;
         float hopStart = -10f, hopUntil = -10f;
         Vector3 tipPrevious, tipVelocity;
@@ -339,15 +356,26 @@ namespace HumanCrane
             return RigPart.None;
         }
 
-        /// <summary>Who drives a part: its rider, or the teammate it is merged into (Pivot → Counterweight, Winch → Hook).</summary>
+        /// <summary>
+        /// Who drives a part: its rider, or the teammate it is merged into. Pivot → the Counterweight (A/D), else the
+        /// Winch. Winch → the Hook (wheel / triggers), else the Pivot, else the Counterweight. So any crew can lift, and a
+        /// solo player on the beam runs Counterweight + Pivot + Winch. The Hook's A/D swing them, so it never turns.
+        /// </summary>
         public ulong ControllerIdOf(RigPart part)
         {
             switch (part)
             {
-                case RigPart.Pivot: return PivotRider.Value != Nobody ? PivotRider.Value : CounterweightRider.Value;
-                case RigPart.Winch: return WinchRider.Value != Nobody ? WinchRider.Value : HookRider.Value;
+                case RigPart.Pivot: return First(PivotRider.Value, CounterweightRider.Value, WinchRider.Value);
+                case RigPart.Winch: return First(WinchRider.Value, HookRider.Value, PivotRider.Value, CounterweightRider.Value);
                 default: return RiderOf(part);
             }
+        }
+
+        static ulong First(ulong a, ulong b, ulong c, ulong d = Nobody)
+        {
+            if (a != Nobody) return a;
+            if (b != Nobody) return b;
+            return c != Nobody ? c : d;
         }
 
         public bool Controls(ulong clientId, RigPart part) => clientId != Nobody && ControllerIdOf(part) == clientId;
@@ -491,16 +519,10 @@ namespace HumanCrane
             float sidewaysKg = new Vector2(pullForce.x, pullForce.z).magnitude / Gravity;
             swingKg = Mathf.Lerp(swingKg, sidewaysKg, 1f - Mathf.Exp(-dt / Mathf.Max(0.01f, swingSmoothing)));
 
-            float front = (verticalKg + swingKg * swingFactor) * tipPullShare * tipArm + beamCorrection;
+            float front = (verticalKg + swingKg * swingFactor) * tipPullShare * tipArm;
 
-            // Robot arm: slides to cancel the front when nobody is the Counterweight, parks at the pivot otherwise.
-            // In the red it hurries (it never tips the crane on its own when a load is let go).
-            bool autoActive = autoCounterweight && CounterweightRider.Value == Nobody;
-            float autoTarget = autoActive ? Mathf.Clamp(front, 0f, autoArmMass * backArmMax) : 0f;
-            float armSpeed = autoArmSpeed * (Mathf.Abs(Gauge.Value) > RedZone ? 2f : 1f);
-            autoMoment = Mathf.MoveTowards(autoMoment, autoTarget, autoArmMass * armSpeed * dt);
-
-            float back = CounterweightMoment() + autoMoment;
+            // Back: the player on the back end (never automated) plus the sandbags lashed to it.
+            float back = CounterweightMoment() + sandbagMoment;
             float gauge = (front - back) / Mathf.Max(1f, tolerance);
             if (Gauge.Value != Round(gauge, 0.01f)) Gauge.Value = Round(gauge, 0.01f);
 
@@ -510,7 +532,7 @@ namespace HumanCrane
             // Red for too long: it goes over (GDD: "Red for 1.5 s means the rig tips over").
             bool red = Mathf.Abs(gauge) > RedZone;
             if (red && tipOvers && Time.time >= tipGraceUntil) redTimer += dt;
-            else redTimer = Mathf.Max(0f, redTimer - dt * 2f);
+            else redTimer = Mathf.Max(0f, redTimer - dt * redCooldownRate);
             float shownRed = Round(redTimer, 0.1f);
             if (RedTime.Value != shownRed) RedTime.Value = shownRed;
             if (redTimer >= redTimeToTip)
@@ -549,10 +571,6 @@ namespace HumanCrane
             if (RopeLength.Value != length) RopeLength.Value = length;
             float pull = Round(lastTension, 10f);
             if (TipPull.Value != pull) TipPull.Value = pull;
-            float arm = !tipping && (autoCounterweight && CounterweightRider.Value == Nobody || autoMoment > 1f)
-                ? Round(autoMoment / Mathf.Max(1f, autoArmMass), 0.02f)
-                : -1f;
-            if (AutoArm.Value != arm) AutoArm.Value = arm;
         }
 
         static float Round(float value, float step) => Mathf.Round(value / step) * step;
@@ -629,11 +647,6 @@ namespace HumanCrane
                 record.Crouched = counterweight.InputState.Value.Crouch;
                 record.Hopping = Time.time < hopUntil;
             }
-            else if (autoCounterweight)
-            {
-                record.Counterweight = TipOverRecord.RobotArm;
-                record.CounterweightDistance = autoMoment / Mathf.Max(1f, autoArmMass);
-            }
 
             record.Pivot = IndexOf(PlayerController.FindByClientId(ControllerIdOf(RigPart.Pivot)));
             if (PivotRider.Value == Nobody && record.Pivot >= 0) record.MergedMask |= 1 << (int)RigPart.Pivot;
@@ -688,7 +701,7 @@ namespace HumanCrane
         /// <summary>Host, each step while it is over: the beam falls to its stop like a seesaw and bounces.</summary>
         void StepTipOver(float dt)
         {
-            float target = tipSign * tipOverAngle;
+            float target = tipSign * TipStopAngle(tipSign);
             tiltRate += tipSign * tipAcceleration * dt;
             tilt += tiltRate * dt;
             bool past = tipSign > 0f ? tilt >= target : tilt <= target;
@@ -703,6 +716,18 @@ namespace HumanCrane
 
             // Fired: it stays down for the end screen. Otherwise it stands up again.
             if (!tipFired && Time.time - tipStart >= tipResetTime) ServerRecoverFromTipOver();
+        }
+
+        /// <summary>
+        /// How far (degrees) the beam goes over on that side: <see cref="tipOverAngle"/>, or less when that end of the
+        /// short beam hits the ground first (front: the tip; back: the back end).
+        /// </summary>
+        float TipStopAngle(float sign)
+        {
+            float arm = sign > 0f ? Mathf.Abs(tip.localPosition.z) : backArmMax + 0.2f;
+            float height = beamPivot.position.y - transform.position.y - 0.2f; // the rig's root stands on the ground
+            if (arm <= height || height <= 0f) return tipOverAngle;
+            return Mathf.Min(tipOverAngle, Mathf.Asin(height / arm) * Mathf.Rad2Deg);
         }
 
         /// <summary>
@@ -721,8 +746,7 @@ namespace HumanCrane
             pullForce = Vector3.zero;
             lastTension = 0f;
             swingKg = 0f;
-            autoMoment = 0f;
-            cwDistance = backArmMin + 0.3f;
+            cwDistance = backArmMin;
             hopUntil = -10f;
             ropeLength = Mathf.Clamp(startRopeLength, minRopeLength, maxRopeLength);
 
@@ -1014,14 +1038,20 @@ namespace HumanCrane
             ServerRemoveFromRig(rpcParams.Receive.SenderClientId, true, true);
         }
 
-        /// <summary>Hook player: E grabs the load in reach, or lets go of the one on the hook.</summary>
+        /// <summary>
+        /// E on the crane: the Hook player grabs the load in reach of their hands, or lets go of the one they hold. With
+        /// no Hook player, whoever runs the winch hooks the load under the hook block, or unhooks it.
+        /// </summary>
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         public void RequestGrabRpc(RpcParams rpcParams = default)
         {
             ulong clientId = rpcParams.Receive.SenderClientId;
-            if (HookRider.Value != clientId || tipping) return;
+            if (tipping) return;
+            bool hookPlayer = HookRider.Value == clientId;
+            bool useBlock = HookRider.Value == Nobody && Controls(clientId, RigPart.Winch);
+            if (!hookPlayer && !useBlock) return;
             PlayerController player = PlayerController.FindByClientId(clientId);
-            if (player == null) return;
+            if (player == null || hookBlock == null) return;
 
             if (heldLoad != null)
             {
@@ -1032,10 +1062,12 @@ namespace HumanCrane
                 return;
             }
 
-            Load load = FindGrabbableLoad(HookRopePoint(player));
+            Load load = hookPlayer
+                ? FindGrabbableLoad(HookSlingPoint(player), grabRange)
+                : FindGrabbableLoad(hookBlock.SlingPoint, hookBlockGrabRange);
             if (load == null)
             {
-                Notify(clientId, RigNotice.NothingInReach, RigPart.Hook);
+                Notify(clientId, hookPlayer ? RigNotice.NothingInReach : RigNotice.HookBlockNotOnLoad, RigPart.Hook);
                 return;
             }
             ServerAttachLoad(load);
@@ -1086,7 +1118,7 @@ namespace HumanCrane
             switch (part)
             {
                 case RigPart.Counterweight:
-                    if (freshStart) cwDistance = backArmMin + 0.3f;
+                    if (freshStart) cwDistance = backArmMin;
                     hopUntil = -10f;
                     IgnorePairs(own, rigColliders, true);
                     player.Body.useGravity = false;
@@ -1126,7 +1158,7 @@ namespace HumanCrane
 
         /// <summary>
         /// Host: takes a player off the rig. <paramref name="placeOnGround"/> puts a Counterweight back at the foot of
-        /// the ladder (not wanted when the caller teleports them anyway, e.g. a job restart). <paramref name="keepClear"/>
+        /// the climbing pegs (not wanted when the caller teleports them anyway, e.g. a job restart). <paramref name="keepClear"/>
         /// keeps them from colliding with the rig for that long (a rider launched by a tip-over).
         /// </summary>
         public void ServerRemoveFromRig(ulong clientId, bool placeOnGround, bool notify, float keepClear = 0f)
@@ -1228,11 +1260,10 @@ namespace HumanCrane
             tilt = previousTilt = 0f;
             yawRate = tiltRate = 0f;
             ropeLength = Mathf.Clamp(startRopeLength, minRopeLength, maxRopeLength);
-            autoMoment = 0f;
             pullForce = Vector3.zero;
             lastTension = 0f;
             swingKg = 0f;
-            cwDistance = backArmMin + 0.3f;
+            cwDistance = backArmMin;
             hopUntil = -10f;
             if (turntable != null && beamPivot != null) ApplyPose(yaw, tilt);
             hasTipPrevious = false;
@@ -1307,10 +1338,14 @@ namespace HumanCrane
         Vector3 HeldRingPoint() => heldBody != null ? heldBody.position + heldBody.rotation * heldLocalRing : Vector3.zero;
 
         /// <summary>The load whose attachment point is nearest to <paramref name="hands"/> and within grab range (every peer).</summary>
-        public Load FindGrabbableLoad(Vector3 hands)
+        public Load FindGrabbableLoad(Vector3 hands) => FindGrabbableLoad(hands, grabRange);
+
+        /// <summary>The load whose attachment point is nearest to <paramref name="from"/>, within <paramref name="range"/> (every peer).</summary>
+        public Load FindGrabbableLoad(Vector3 from, float range)
         {
+            Vector3 hands = from;
             Load best = null;
-            float bestDistance = grabRange;
+            float bestDistance = range;
             ChallengeManager manager = ChallengeManager.Instance;
             bool checkJob = manager != null && manager.IsSpawned;
             foreach (Load load in Load.All)
@@ -1356,8 +1391,34 @@ namespace HumanCrane
         Vector3 HookRopePoint(PlayerController player) =>
             player != null ? player.Body.position + Vector3.up * hookHeight : hookBlock.RopePoint;
 
+        /// <summary>
+        /// Host: where the Hook player's hands hold the load's strap: in front of them at waist height, so the load
+        /// hangs below their hands and in front of their legs (client feedback: never under their feet).
+        /// </summary>
         Vector3 HookSlingPoint(PlayerController player) =>
-            player != null ? player.Body.position + Vector3.up * 0.1f : hookBlock.SlingPoint;
+            player != null ? HandsPoint(player.Body.position, player.Body.rotation) : hookBlock.SlingPoint;
+
+        Vector3 HandsPoint(Vector3 feet, Quaternion rotation) =>
+            feet + Vector3.up * holdHeight + Flat(rotation * Vector3.forward, Vector3.forward) * holdReach;
+
+        /// <summary>Where a Hook player's hands hold (or would hold) a load, from the rendered pose (every peer).</summary>
+        public Vector3 HookHandsPoint(PlayerController player) =>
+            player != null ? HandsPoint(player.transform.position, player.transform.rotation) : hookBlock.VisualSlingPoint;
+
+        /// <summary>
+        /// Host, from the Hook player's movement: while they hold a load they keep facing it (their hands hold it in
+        /// front of them), so turning never swings the load round them.
+        /// </summary>
+        public bool TryGetHookFacing(PlayerController player, out Vector3 face)
+        {
+            face = Vector3.zero;
+            if (!IsServer || player == null || heldBody == null || HookRider.Value != player.OwnerClientId) return false;
+            Vector3 toLoad = HeldRingPoint() - player.Body.position;
+            toLoad.y = 0f;
+            if (toLoad.sqrMagnitude < 0.04f) return false; // right underneath: keep the current facing
+            face = toLoad;
+            return true;
+        }
 
         /// <summary>
         /// Host, after the players moved (CraneRigSolver, execution order 90): the rope (tip → hook) and the sling
@@ -1537,7 +1598,7 @@ namespace HumanCrane
 
         // ================================================================== stations (every peer)
 
-        /// <summary>Where a part is taken: the ladder foot, the post, the drum, or the hook block.</summary>
+        /// <summary>Where a part is taken: the climbing pegs, the post, the winch drum, or the hook block.</summary>
         public Vector3 StationPoint(RigPart part)
         {
             switch (part)
@@ -1577,23 +1638,31 @@ namespace HumanCrane
             return best;
         }
 
-        /// <summary>Rendered rope end at the hook: the Hook player's top hand, or the hook block (every peer).</summary>
+        /// <summary>
+        /// Rendered rope end at the hook (every peer): the Hook player's top hand when their hands are free, their
+        /// harness (upper back) while their hands hold a load, or the hook block.
+        /// </summary>
         public Vector3 VisualHookRopePoint()
         {
             PlayerController player = PlayerController.FindByClientId(HookRider.Value);
             if (player != null)
             {
-                if (player.Worker != null && player.Worker.TryGetRigRopeGrip(out Vector3 grip)) return grip;
-                return player.transform.position + Vector3.up * hookHeight;
+                if (VisibleHeldLoad == null && player.Worker != null && player.Worker.TryGetRigRopeGrip(out Vector3 grip)) return grip;
+                Transform t = player.transform;
+                return t.position + Vector3.up * hookHeight - t.forward * 0.12f;
             }
             return hookBlock != null ? hookBlock.VisualRopePoint : tip.position + Vector3.down;
         }
 
-        /// <summary>Rendered top of the sling (every peer).</summary>
+        /// <summary>Rendered top of the load's strap: the Hook player's hands, or the hook block (every peer).</summary>
         public Vector3 VisualSlingPoint()
         {
             PlayerController player = PlayerController.FindByClientId(HookRider.Value);
-            if (player != null) return player.transform.position + Vector3.up * 0.1f;
+            if (player != null)
+            {
+                if (player.Worker != null && player.Worker.TryGetRigLoadGrip(out Vector3 grip)) return grip;
+                return HookHandsPoint(player);
+            }
             return hookBlock != null ? hookBlock.VisualSlingPoint : tip.position;
         }
 

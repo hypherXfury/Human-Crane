@@ -1,7 +1,8 @@
 # Human Crane: project context
 
 A 2–4 player online co-op physics game in Unity, built for a client who decides each next step.
-- **Where this was written:** Claude Code sessions on the developer's desktop, 2026-11-09 to 2026-11-27.
+- **Where this was written:** Claude Code sessions on the developer's Windows desktop, 2026-11-09 to 2026-11-27; since 2026-12-03 on a Mac (macOS, zsh), in the VS Code extension.
+- **Driving Unity / recording:** on 12-03 the user allowed Claude to control Unity and record gameplay when asked (tests stay with the user). The VS Code session has no computer-use tools, so it can't; that needs a session in the Claude desktop app with Computer use on.
 - **Read next:** `Assets/HumanCrane/SETUP_GUIDE.md`, the living setup and test guide; every feature has a section there.
 
 ## How to work with this user (important)
@@ -31,6 +32,7 @@ A 2–4 player online co-op physics game in Unity, built for a client who decide
   - `Assets/Human_Crane_GDD.docx`: the old rope game. Read it by unzipping `word/document.xml`.
   - `Assets/Human_Crane_Complete_GDD.pdf`: the new "players are the crane" design, by Deb. Read it with `pdftotext`; the default mode orders tables better than `-layout`.
 - **Tools on the old machine:** neither pandoc nor python were installed. Git Bash had `/mingw64/bin/pdftotext`.
+- **Tools on the Mac:** `python3` is available (handy for scripted multi-line edits).
 
 ## Architecture (locked decisions, keep within them)
 - **Host-authoritative everything.**
@@ -93,13 +95,13 @@ A 2–4 player online co-op physics game in Unity, built for a client who decide
   - `Challenge`: rules plus optional **lifts**.
   - `DeliveryZone`, `LoadCheckpoint`, `HazardVolume`, `BoxVolume`.
   - `ProtectedObject`: hitting it costs points (car, fence).
-- **Game:** `ChallengeManager`: timer, fail states, lifts, Tip-Over meter, scoring, results.
+- **Game:** `ChallengeManager`: timer, fail states, lifts, Tip-Over meter, scoring, results. `DemoPilot`: F9 scripted solo demo run for recording videos (self-installs at runtime, drives `LocalInput`'s demo input).
 - **Rig (new crane):**
   - `CraneRig`: everything host-side.
   - `CraneRigSolver`: the rope and sling solve.
   - `RigHook`: the hook block.
   - `RigAttachPoint`: the orange ring on loads.
-  - `RigVisuals`: rope, gauge mast, robot arm, spotter drop line.
+  - `RigVisuals`: rope (drum → post → beam → tip, one colour), gauge mast, spotter drop line.
   - `RigHUD`: gauge, crew, hard hats, stamp.
   - `RigAudio`: beam creak, warning beeps.
   - `RigTypes`: RigPart, RigNotice, TipOverRecord / TipOverLog.
@@ -133,6 +135,15 @@ A 2–4 player online co-op physics game in Unity, built for a client who decide
 - **11-27: phases 1–5 written** (details below).
   - Then a bug fix. The cabinet glass was glossy URP Lit with "preserve specular", and with the scene's bloom it flared into a huge white glare. It is now URP **Unlit** transparent.
   - **Lesson:** avoid glossy (high smoothness) URP Lit materials here. The Global Volume has bloom at threshold 1, and the sun has intensity 2.
+- **12-03: client feedback on the Balcony Job, and the rework** (on the Mac; SETUP_GUIDE **6.16** / **7.7**).
+  - The client: "The core idea is missing": it looked like players riding a steel tower crane. They want "your friends ARE the crane": a short wooden post, a beam about 3 m up, one rope, players' bodies as the parts, the Counterweight always a player (no AUTO robot arm).
+  - Their fix-first list: the rig; balance tension (the gauge sat on BALANCED); a visible Tip-Over meter and strikes; delivery too hard (bigger, forgiving zones); damage feedback. Should-fix: the Hook camera looked at the sky / straight down; overlapping prompt labels; too much small text; the Hook ended up standing on the crate. They also asked that **solo stays playable**.
+  - Keep (the client liked): the role table, per-role control cards, "[E] Take the WINCH/PIVOT", the green ghost zone, the rope length readout, Par time + Resets, the dangling Hook look.
+  - Done: the wooden rig (builder), the robot arm removed, sandbags, new merge rules + solo hook block, the load held from the Hook's hands, the Hook camera, label stacking, the folding controls card, damage popups, forgiving zones, hats under the gauge.
+  - Later on 12-03, from the user's own test: the camera "zoomed in and out by itself". Causes: trackpad scroll read as a wheel notch every frame; rig views pulled in on collisions; the Hook view pulled back with the target distance. Fixed (see Cameras and Gotchas).
+  - Also from the user's test: a white glare by the glass cabinet on the Mac, from broken (NaN / Inf) pixels made huge by bloom. Guarded by the camera (Stop NaN + bloom clamp); see Gotchas.
+  - The user asked for a 1-minute gameplay video for the client and allowed Claude to drive Unity, but this session has no computer use. Built instead: **F9 demo run** (`DemoPilot`, SETUP_GUIDE 6.17); the user records with Cmd+Shift+5.
+  - **Design trade-off to keep in mind:** with a beam about 3 m up and a person hanging between the rope and the load, a load can't clear a second-floor railing, so the "balcony" is a raised deck 0.8 m up. A real 2nd floor would need a beam about 8 m up. Explained to the user; the client may want to weigh in.
 
 ## The new GDD in one screen
 - **Pitch:** "The crane got repossessed, so the crew *is* the crane."
@@ -154,7 +165,8 @@ A 2–4 player online co-op physics game in Unity, built for a client who decide
 - **Player counts:**
   - 2 players is the make-or-break test. Player A is Counterweight + Pivot, player B is Hook + Winch, and they swap with one button between lifts.
   - Solo is "tripod mode" with automated parts. Automated parts show as an "AUTO" robot arm.
-- **First playable, "The Balcony Job":** one street, a truck, a house with a 2nd-floor balcony, a protected car, a crate and a fragile glass cabinet, 2 players online.
+  - **Client override (12-03):** the Counterweight is never a robot arm; until phase 7, solo = the player on the beam with the hook block (see below).
+- **First playable, "The Balcony Job":** one street, a truck, a house with a 2nd-floor balcony, a protected car, a crate and a fragile glass cabinet, 2 players online. (Ours: a raised porch-height balcony, see 12-03.)
 - **Gates:**
   - After the 2-player feel phase: tip-overs must get unprompted laughs, and both players must want to swap. If not, **stop and park the concept.**
   - After the job loop: the client decides go or park.
@@ -167,67 +179,81 @@ A 2–4 player online co-op physics game in Unity, built for a client who decide
 | 3 | Player B: Hook + Winch | written 11-27 |
 | 4 | Tip-over, Tip-Over meter, role swap, feedback → **playtest gate** | written 11-27 |
 | 5 | The Balcony Job: job flow, glass cabinet, protected car and fence, spotter view, results | written 11-27 |
-| — | **Client decision:** go or park, and whether to remove the old rope systems | **next** |
+| — | Client feedback 12-03: rework the rig to the wooden-post concept, plus the 9-item list and solo | written 12-03 |
+| — | **Client decision:** go or park, and whether to remove the old rope systems | **next** (after they play the rework) |
 | 6 | 3–4 players + content 1: long beam, fridge, hot tub, construction yard, 4 twists | not started |
 | 7 | Shifts, job generator, truck hub, solo tripod, progression, **hard hats coloured by role** | not started |
 | 8 | Content 2: piano, rooftop, harbour, the remaining twists | not started |
 | 9 | Polish + demo build | not started |
 
-**Phases 1–5 compiled cleanly offline, but had not been confirmed in Unity by the end of 11-27.**
-- The user had just started testing; the glass-glare fix was the first feedback.
-- Expect runtime bugs and tuning work.
-- The checklists are in SETUP_GUIDE sections **7.5** and **7.6**.
+**Phases 1–5 were played by the client (feedback 12-03). The 12-03 rework compiled cleanly offline but had not been confirmed in Unity at the end of 12-03.**
+- The user must rebuild the scene (Build Graybox Scene), then Build Worker Animator Controllers and, for the toon look, Use Toon Shader.
+- Expect runtime bugs and tuning work, especially the balance numbers, the Hook camera and the held-load pose.
+- The checklists are in SETUP_GUIDE sections **7.5**, **7.6** and **7.7** (client feedback).
 
 **Defaults in use:**
 1. The new game is built alongside the old one, in its own scene. *(Accepted.)*
 2. Our own rope solver. *(Accepted.)*
-3. Load breaking is a Challenge setting, **Only Fragile Loads Break**. It is on in the Balcony Job (the GDD rule) and off in the old course (every load breaks). *(Put to the user after phase 5; not confirmed yet.)*
+3. Load breaking is a Challenge setting, **Only Fragile Loads Break**. It is on in the Balcony Job (the GDD rule) and off in the old course (every load breaks). *(Put to the user after phase 5; not confirmed yet.)* Since 12-03 the builder also clears the Prototype crate's `fragile` flag (it was the old `destroyedAtMaxDamage`, so the HUD called the crate FRAGILE).
 4. Hard hats coloured by role is planned for phase 7.
 
-## How the crane works (phases 1–5)
-- **Layout:**
-  - The post is at the origin. The beam pivot is 8.5 m up, the tip 6 m out, the back end 4.8 m.
-  - The beam starts at yaw 180.
-  - The crate is on the truck at (−4.24, bed, −4.24), the glass cabinet at (−2.65, bed, −5.15).
-  - The balcony floor is at y 3.25, x ±3.2, z 4.8–7.2, behind a 0.75 m railing.
-  - Two delivery zones: the crate goes left (x −1.6), the cabinet right (+1.6).
-  - The car is protected (−150), the fence too (−75).
+## How the crane works (phases 1–5, reworked 12-03)
+- **Layout** (`BalconyJobBuilder`, constants at the top; the post at the origin, +Z toward the house):
+  - A wooden post 0.3 m square, turning (the NetworkTransform child "Post (turns)"), wedged by static stones (in `rigColliders`). No deck, ladder or tower.
+  - The beam pivot (a pin) is **3.6 m** up; beam 0.22 × 0.26, **4.4 m** out front (rope leaves the tip pulley at z 4.32, 0.29 below the pin), **3 m** back; a plank on the back half, top 0.17 above the pin (`walkwayHeight`), `backArmMax` 2.8.
+  - Stations (local to the post): Counterweight pegs (0, 0, −0.7), Pivot hug (−0.6, 0, 0), Winch (0.85, 0, 0) facing the drum at (0.3, 1.0, 0) on the post's right face.
+  - The beam starts at yaw 180; the hook block (0.38 m, offsets ±0.16) lies on the lawn under the tip.
+  - Truck bed top 0.8, x −4.6…−0.8, z −4.4…−2.1. Crate (0.9 m cube, 60 kg, not fragile, safe 2.5 m/s, 8 per m/s) at (−3.0, −2.8); glass cabinet (0.9 × 1.3 × 0.45, 40 kg) at (−1.5, −3.8). Both about 4.1 m from the post.
+  - The balcony: a deck 0.8 m up, x ±3.6, z 3.0–5.4 (house wall at 5.4), 0.4 m railing with a gap for steps at x ±0.7.
+  - Zones (forgiving): crate (−1.6, 1.8, 4.05) size 2.9 × 2 × 1.9, hold 2 s, settle 1.2 m/s; cabinet (1.6, 1.8, 4.05) size 2.6 × 2 × 1.8, hold 2.5 s, settle 0.9.
+  - Car (protected −150) x −5.4…−3.6, z −1.4…2.2, roof 1.4: under the short swing. Fence (−75) along x 4.3, z ±2.6, 0.9 high.
+  - Clearance: beam level, rope at its 0.45 m minimum, a held crate's bottom is about 1.4–1.5 m up (railing 1.2, car roof 1.4). Leaning back raises the tip (tilt = gauge × 25°).
+  - The builder writes the camera's rig-view numbers (the camera comes from the Prototype scene with its saved values).
 - **Balance (host, `CraneRig.StepBalance`):**
-  - Front = (measured rope pull at the tip / g + swing·0.6) × tipPullShare 0.4 × tip arm.
-  - Back = 90 kg × distance; crouching ×1.25; 0 during a 0.3 s hop.
-  - Gauge = (front − back) / tolerance 150.
-  - With no Counterweight, a **robot arm** (AUTO) slides to cancel the front. It moves twice as fast while red.
+  - Front = (measured rope pull at the tip / g + swing·0.6) × tipPullShare **0.41** × tip arm.
+  - Back = 90 kg × distance (crouching ×1.25, 0 during a 0.3 s hop) + **sandbagMoment 35** kg·m.
+  - Gauge = (front − back) / tolerance 150. Red beyond 0.8; the red timer decays at `redCooldownRate` 1.
+  - **No automation:** with no Counterweight, a hanging Hook alone reads about 0.6–0.7 (yellow), any load goes red and tips.
+  - Balanced Counterweight distance: Hook alone ≈ 1.0 m; Hook + crate ≈ 2.2 m (1.8 crouched); Hook + cabinet ≈ 1.8 m; hook block + crate (solo) ≈ 1.0 m. With nothing on the rope, about 1 m back is red (tips backward).
 - **Parts:**
-  - E at a station takes a part; hold R gets off.
-  - Pivot merges into the Counterweight's A/D; Winch merges into the Hook's wheel and triggers.
+  - E at a station takes a part; hold R gets off (E again too, except when E hooks, below).
+  - Merges (`ControllerIdOf`): Pivot → Pivot rider, else Counterweight, else Winch. Winch → Winch rider, else Hook, else Pivot, else Counterweight. The Counterweight is never merged or automated.
+  - **Hook block mode** (no Hook rider, `HookBlockInUse`): whoever controls the Winch presses E to hook / unhook the load under the hook block (`hookBlockGrabRange` 1.1 from its sling point). Solo = the player on the beam: Counterweight + Pivot + Winch (wheel / triggers).
   - Riders (Counterweight, Pivot, Winch) are placed by the rig every physics step: gravity off, rig collisions ignored.
-  - The Hook player is a normal physics body held at the harness by the rope.
-  - The load hangs on a short sling below the Hook's feet.
+  - The Hook player is a normal physics body held at the harness (`hookHeight` 1.45) by the rope.
+  - **The held load hangs from the Hook's hands:** `holdHeight` 1.2 up and `holdReach` 0.7 in front of the feet, strap `slingLength` 0.2. The host turns the Hook to face it (`TryGetHookFacing`); WorkerAnimator reaches both hands to the strap; the visual rope moves to the harness while a load is held.
   - Only the current lift's load can be grabbed.
 - **Tip-over (red for 1.5 s):**
-  - The beam falls to 68° and bounces.
+  - The beam falls toward the heavy side until that end hits the ground (`TipStopAngle`: about 52° front down, 68° back down) and bounces.
   - The riders are launched (`PlayerController.ServerLaunch`, ballistic), and the load is released with 15 damage and no further fall damage.
   - The drum slips: the rope pays out to its full length.
   - After 4 s the crane stands up pointing at the load's checkpoint, the load resets, and the crew is reseated. The Hook stands beside the load.
   - There are 2 s of grace after a reset, a swap or a delivered lift.
   - `ChallengeManager.ServerOnTipOver` counts it; at max the crew is fired 3 s later.
 - **Collisions after a tip-over or a release** come back on only once the bodies are apart (`pendingRestores` in CraneRig).
-- **Swap (F):** only with nothing on the hook. The crew rotates through the parts it holds; with two players, Counterweight ↔ Hook, swapping places.
+- **Swap (F):** only with nothing on the hook. The crew rotates through the parts it holds; with two players, Counterweight ↔ Hook, swapping places. Alone, Counterweight ↔ Hook.
 - **Job flow (`Challenge.lifts`):**
   - The clock starts when the first worker climbs on.
   - A delivered lift's load is frozen (`Load.Placed`) and the next lift starts; each lift is a checkpoint.
+  - Delivery: inside and settled for the zone's hold time. In a **Forgiving** zone, inside but not settled only decays the timer at half speed.
   - Fail states: 3 tip-overs (Fired), a fragile load broken, or time up (10 min, par 6).
   - Results: score and grade, damage per load, tip-overs, protected hits, resets, teamwork, and the tip-over log of who stood where.
+- **HUD (12-03):**
+  - RigHUD: gauge with state text, then *TIP-OVERS LEFT* hard hats (the newest lost one pops), the red countdown bar, and a "nobody on the COUNTERWEIGHT" warning. The part card is full for 10 s after the part changes (or F1), then folds to one line. Station labels only off the rig, the aimed one hidden, overlaps stacked; the station prompt sits at a fixed screen spot.
+  - GameHUD: the objective sentence for 12 s per lift (and while waiting for the crew); a damage bar for the current load; damage popups ("thud / CRUNCH! / clink / CRACK! −N%") from `Load.DamageFxRpc` → `GameHUD.ShowLoadDamage`.
 - **Cameras:**
-  - Riders get a side view of the whole rig. The Hook gets a steady close camera.
+  - Riders get a side view of the whole rig (distance 11, 6–22).
+  - **Hook view:** no roll, pitch 4–32°; looks up to `hookLookAhead` 1.5 m past the hook toward a target (the current zone with a load on, else the current load), turns slowly toward it, mouse offset recentres after 2 s.
+  - **No crane view zooms by itself** (user's playtest 12-03): fixed distances eased by `rigZoomSharpness`, no collision pull-in (walls behind are looked through). Only wheel notches zoom.
   - Tab cycles the views. **Spotter view** (for whoever runs the winch) looks at the drop zone, with a green / red drop line.
   - Launched crew keep the side view during the crash.
 - **Controls:**
-  - Counterweight: W/S walk the beam, C / Ctrl crouch, Space hop.
+  - Counterweight: W/S walk the plank, C / Ctrl crouch, Space hop.
   - Pivot: A/D turn, Right Mouse brace.
-  - Winch: W/S or the wheel; RT/LT on gamepad.
+  - Winch: W/S or the wheel; RT/LT on gamepad. Merged into another part: the wheel / triggers.
   - Hook: WASD swing, Space push off a wall, E grab, Tab views.
-  - Everyone on the crane: F swap; F2 rig debug numbers; F1 help.
+  - Hook block mode (winch controller, no Hook): E hook / unhook.
+  - Everyone on the crane: F swap; F2 rig debug numbers; F1 help (and the part card again).
 
 ## Gotchas
 - **New `.cs` files aren't in `Assembly-CSharp.csproj`** until Unity regenerates it. Add them by hand when compiling offline.
@@ -236,15 +262,19 @@ A 2–4 player online co-op physics game in Unity, built for a client who decide
   - NetworkVariable types must be unmanaged or `INetworkSerializable` + `IEquatable` structs. See `ChallengeResult` and `TipOverLog`.
 - **Toon outlines** go only on evenly scaled objects, because UTS outlines are offset in object space.
 - **Delivery zones** use `M_Ghost` (URP Lit, transparent).
+- **Demo input:** `LocalInput` returns the demo run's input while `DemoDriving`. Any new gameplay read added to `LocalInput` must respect it (demo value, or nothing), or the demo and the player's devices will mix.
+- **Glare from broken pixels (Mac, 12-03):** a huge white glow by the glass cabinet, even with the unlit glass and with no HDR or shiny material anywhere (all checked). The cause is a few NaN / Inf pixels that bloom spreads; they vanish once a load is touched, and the exact source was not found. `ThirdPersonCamera.ApplyPictureSafety` turns on URP's Stop NaN and clamps bloom (4) on a play-mode copy of the profile. If a glare shows again, find the object first.
+- **Scroll input:** the user often plays on a **Mac trackpad**, which scrolls a little every frame (plus a glide after lifting). Never act on raw `LocalInput.Zoom` per frame; use `LocalInput.WheelNotch` (rate-limited notches), which the camera zoom and the wheel winch use.
 - **Kept for the old game:** the old course's rope sockets, pulleys and anchors are not used by the crane. They stay until the client decides.
 
 ## Offline compile check (no Unity needed)
 - **Compiler:** Unity's Roslyn: `<UnityEditor>/Data/NetCoreRuntime/dotnet.exe exec <UnityEditor>/Data/DotNetSdk/sdk/8.0.318/Roslyn/bincore/csc.dll @file.rsp`.
   - On the old PC `<UnityEditor>` was `C:\Program Files\Unity\Hub\Editor\6000.6.1f1\Editor`. Check the path on a new machine.
+  - **On the Mac:** the folder is `/Applications/Unity/Hub/Editor/6000.6.1f1/Unity.app/Contents/Resources/Scripting`, with `NetCoreRuntime/dotnet` (no `.exe`) and `DotNetSdk/sdk/8.0.318/Roslyn/bincore/csc.dll`. The csproj files there have absolute HintPaths; use normal POSIX paths.
 - **Options:** `-noconfig -nostdlib+ -unsafe+ -langversion:9.0 -target:library -nowarn:CS0649,CS0067`.
 - **Inputs from the csproj:** take `<DefineConstants>`, all `<HintPath>` references (relative to the project root; skip the Assembly-CSharp DLLs) and `<Compile Include>` from `Assembly-CSharp.csproj`. Add new files, then compile.
 - **Editor assembly:** repeat for `Assembly-CSharp-Editor.csproj`, with the first DLL as an extra reference.
-- **Bash path pitfalls:**
+- **Bash path pitfalls (Windows only):**
   - Use Windows-style paths (`c:/Unity Projects/...`), not `/c/...`.
   - Convert backslashes with `tr '\\' '/'`.
 - **Where to work:** in a temp folder, never inside the project.

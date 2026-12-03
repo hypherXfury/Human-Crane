@@ -294,6 +294,7 @@ namespace HumanCrane
         void DamageFxRpc(Vector3 localPoint, float amount)
         {
             damageVisuals.ApplyHit(localPoint, amount);
+            GameHUD.ShowLoadDamage(this, transform.TransformPoint(localPoint), amount); // "CRUNCH! -15%" where it was hit
         }
 
         [Rpc(SendTo.ClientsAndHost, InvokePermission = RpcInvokePermission.Server)]

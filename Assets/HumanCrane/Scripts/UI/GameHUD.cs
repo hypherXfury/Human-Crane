@@ -8,6 +8,8 @@ namespace HumanCrane
     /// In-game HUD (GDD 8), drawn with IMGUI so no Canvas setup is needed:
     /// objective + timer + load damage + rope status, interaction prompts, held-rope tension meter,
     /// destination / ping / name-tag markers, toasts, tutorial hints, end screen and the F1 controls sheet.
+    /// Load damage pops up where the load was hit ("CRUNCH! -15%"), and the current load's damage shows as a bar in the
+    /// objective panel. The lift's long objective text shows for a few seconds when the lift starts, then folds away.
     /// </summary>
     public class GameHUD : MonoBehaviour
     {
@@ -18,9 +20,22 @@ namespace HumanCrane
             public float StartTime;
         }
 
+        struct DamagePopup
+        {
+            public Vector3 World;
+            public string Text;
+            public Color Color;
+            public float StartTime;
+            public float Size;
+        }
+
         const float ReferenceHeight = 1080f;
         const float ToastLifetime = 3f;
+        const float PopupLifetime = 1.8f;
+        /// <summary>Seconds the lift's objective sentence stays in the panel when the lift starts.</summary>
+        const float ObjectiveSeconds = 12f;
         static readonly List<ToastMessage> toasts = new List<ToastMessage>();
+        static readonly List<DamagePopup> popups = new List<DamagePopup>();
 
         static readonly Color Good = new Color(0.45f, 1f, 0.5f);
         static readonly Color Bad = new Color(1f, 0.4f, 0.3f);
@@ -46,13 +61,19 @@ namespace HumanCrane
         double lastStartTime = -1.0;
         int tutorialStep;
         float tutorialTimer;
+        int shownLift = -1;
+        float objectiveUntil;
 
         float scale = 1f;
         float screenW = 1920f;
         GUIStyle label, labelBold, small, smallBold, smallCenter, title, wrap, centerBig, centerHuge, prompt, button, tinyWrap;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() => toasts.Clear();
+        static void ResetStatics()
+        {
+            toasts.Clear();
+            popups.Clear();
+        }
 
         // ================================================================== static API
 
@@ -60,6 +81,30 @@ namespace HumanCrane
         {
             toasts.Add(new ToastMessage { Text = text, Color = color, StartTime = Time.time });
             if (toasts.Count > 5) toasts.RemoveAt(0);
+        }
+
+        /// <summary>
+        /// Every peer, when a load takes damage (client feedback: "show damage when it's hit or dropped"): a popup at
+        /// the hit point, bigger and redder for harder hits. <paramref name="amount"/> is in damage points.
+        /// </summary>
+        public static void ShowLoadDamage(Load load, Vector3 world, float amount)
+        {
+            if (load == null) return;
+            float percent = amount / Mathf.Max(1f, load.MaxDamage) * 100f;
+            if (percent < 0.5f) return;
+            bool hard = percent >= 10f;
+            string word = load.IsFragile ? (hard ? "CRACK!" : "clink") : (hard ? "CRUNCH!" : "thud");
+            float t = Mathf.Clamp01(percent / 30f);
+            popups.Add(new DamagePopup
+            {
+                World = world,
+                Text = $"{word}  -{percent:0}%",
+                Color = Color.Lerp(new Color(1f, 0.75f, 0.25f), new Color(1f, 0.22f, 0.15f), t),
+                StartTime = Time.time,
+                Size = Mathf.Lerp(1f, 1.7f, t),
+            });
+            if (popups.Count > 8) popups.RemoveAt(0);
+            if (load.IsFragile && hard) Toast($"The {load.DisplayName.ToLowerInvariant()} cracked! Gently!", Bad);
         }
 
         public static void ShowInteractionResult(InteractionResult result)
@@ -110,6 +155,12 @@ namespace HumanCrane
                 tutorialStep = 0;
                 tutorialTimer = 0f;
                 helpHintUntil = Time.time + 10f;
+                objectiveUntil = Time.time + ObjectiveSeconds;
+            }
+            if (manager.CurrentLift.Value != shownLift)
+            {
+                shownLift = manager.CurrentLift.Value;
+                objectiveUntil = Time.time + ObjectiveSeconds; // a new lift: say what it is for a moment
             }
 
             UpdateTutorial(manager, Time.deltaTime);
@@ -178,6 +229,7 @@ namespace HumanCrane
                 DrawObjectivePanel(manager);
                 DrawRopePanel(manager);
             }
+            if (cam != null) DrawDamagePopups(cam);
             DrawCrosshair();
             DrawPrompt(cam);
             DrawHeldRopeMeter();
@@ -238,7 +290,20 @@ namespace HumanCrane
             Challenge challenge = manager.Current;
             if (challenge == null) return;
 
-            var panel = new Rect(20f, 20f, 480f, 250f);
+            bool crane = CraneRig.Instance != null;
+            ChallengePhase phase = manager.Phase.Value;
+            bool waitingForCrew = phase == ChallengePhase.Running && !manager.ClockRunning.Value;
+            // The objective sentence: always on the old course; on a crane job only for a few seconds per lift (and while
+            // the crew climbs on), so the screen isn't full of small text.
+            bool showObjective = !crane || waitingForCrew || Time.time < objectiveUntil;
+            Load load = manager.CurrentLoad;
+            float delivery = manager.DeliveryProgress.Value;
+            bool showDelivery = delivery > 0f && phase == ChallengePhase.Running;
+
+            float height = 10f + 38f + (challenge.HasLifts ? 26f : 0f) + (showObjective ? 50f : 0f) + 30f
+                           + (phase == ChallengePhase.Waiting || waitingForCrew ? 28f : 0f)
+                           + (load != null ? 30f : 0f) + 30f + (showDelivery ? 26f : 0f) + 6f;
+            var panel = new Rect(20f, 20f, 480f, height);
             Box(panel, Panel);
             float x = panel.x + 14f;
             float y = panel.y + 10f;
@@ -253,27 +318,30 @@ namespace HumanCrane
                 Shadow(new Rect(x, y, w, 26f), $"LIFT {lift + 1} OF {challenge.LiftCount}: {challenge.GetLiftName(lift).ToUpperInvariant()}",
                     labelBold, Color.white);
                 y += 26f;
-                GUI.Label(new Rect(x, y, w, 48f), challenge.GetLiftObjective(lift), wrap);
-                y += 48f;
+                if (showObjective)
+                {
+                    GUI.Label(new Rect(x, y, w, 48f), challenge.GetLiftObjective(lift), wrap);
+                    y += 50f;
+                }
             }
-            else
+            else if (showObjective)
             {
                 GUI.Label(new Rect(x, y, w, 50f), challenge.Objective, wrap);
-                y += 52f;
+                y += 50f;
             }
 
             float elapsed = manager.ElapsedTime;
             string limit = challenge.TimeLimit > 0f ? " / " + FormatTime(challenge.TimeLimit) : "";
-            bool hurry = challenge.TimeLimit > 0f && challenge.TimeLimit - elapsed < 30f && manager.Phase.Value == ChallengePhase.Running;
+            bool hurry = challenge.TimeLimit > 0f && challenge.TimeLimit - elapsed < 30f && phase == ChallengePhase.Running;
             Shadow(new Rect(x, y, w, 28f), $"Time {FormatTime(elapsed)}{limit}     Par {FormatTime(challenge.ParTime)}", labelBold, hurry ? Bad : Color.white);
             y += 30f;
 
-            if (manager.Phase.Value == ChallengePhase.Waiting)
+            if (phase == ChallengePhase.Waiting)
             {
                 Shadow(new Rect(x, y, w, 26f), "Waiting for the host to start (Esc menu)", small, Neutral);
                 y += 28f;
             }
-            else if (manager.Phase.Value == ChallengePhase.Running && !manager.ClockRunning.Value)
+            else if (waitingForCrew)
             {
                 bool blink = Mathf.Repeat(Time.time * 1.5f, 1f) > 0.3f;
                 Shadow(new Rect(x, y, w, 26f), "Climb on to choose your parts: the clock starts then", smallBold,
@@ -281,15 +349,19 @@ namespace HumanCrane
                 y += 28f;
             }
 
-            // Load damage shows on the load itself (cracked planks, dents); only a warning for fragile loads here.
-            Load load = manager.CurrentLoad;
-            if (load != null && load.IsFragile)
+            // The load's damage (it also shows on the load itself, and pops up where it was hit).
+            if (load != null)
             {
-                Shadow(new Rect(x, y, w, 26f), load.DisplayName + "  (FRAGILE: handle gently)", label, new Color(1f, 0.8f, 0.4f));
+                float damage = load.DamagePercent;
+                string name = load.DisplayName + (load.IsFragile ? " (FRAGILE)" : "");
+                Shadow(new Rect(x, y, 220f, 26f), name, label, load.IsFragile ? new Color(1f, 0.8f, 0.4f) : Color.white);
+                var bar = new Rect(x + 222f, y + 4f, w - 222f, 20f);
+                Bar(bar, damage, Color.Lerp(new Color(1f, 0.75f, 0.25f), Bad, damage));
+                Shadow(bar, damage > 0.004f ? $"{damage * 100f:0}% damage" : "no damage", smallCenter, Color.white);
                 y += 30f;
             }
 
-            if (CraneRig.Instance == null) // the crane rig has one fixed rope (its HUD shows the crew instead)
+            if (!crane)
             {
                 Shadow(new Rect(x, y, w, 26f),
                     $"Ropes {Rope.All.Count}/{challenge.RopeBudget}    Breaks {manager.RopeBreaks.Value}    Resets {manager.Resets.Value}    Team {manager.Contributors.Value}",
@@ -297,21 +369,42 @@ namespace HumanCrane
             }
             else
             {
-                // The Tip-Over meter: hard hats left (new GDD), then resets and hits on protected things.
-                Shadow(new Rect(x, y, 120f, 30f), "Tip-overs", label, Color.white);
-                float hats = RigHUD.DrawHardHats(new Vector2(x + 106f, y + 1f), 26f, manager.TipOvers.Value, manager.MaxTipOvers);
+                // The Tip-Over meter sits under the balance gauge (RigHUD). Here: resets and hits on protected things.
                 string extra = $"Resets {manager.Resets.Value}";
-                if (manager.ProtectedHits.Value > 0) extra += $"   Dents -{manager.ProtectedPenalty.Value}";
-                Shadow(new Rect(x + 120f + hats, y, w - 120f - hats, 30f), extra, label, manager.ProtectedHits.Value > 0 ? Bad : Color.white);
+                if (manager.ProtectedHits.Value > 0) extra += $"     Dents -{manager.ProtectedPenalty.Value}";
+                Shadow(new Rect(x, y, w, 30f), extra, label, manager.ProtectedHits.Value > 0 ? Bad : Color.white);
             }
             y += 30f;
 
-            float delivery = manager.DeliveryProgress.Value;
-            if (delivery > 0f && manager.Phase.Value == ChallengePhase.Running)
+            if (showDelivery)
             {
                 var bar = new Rect(x, y + 2f, w, 20f);
                 Bar(bar, delivery, Good);
                 Shadow(bar, "Placing the load... keep it still!", smallCenter, Color.white);
+            }
+        }
+
+        /// <summary>Damage popups: rise from where the load was hit, then fade.</summary>
+        void DrawDamagePopups(Camera cam)
+        {
+            for (int i = popups.Count - 1; i >= 0; i--)
+            {
+                DamagePopup popup = popups[i];
+                float age = Time.time - popup.StartTime;
+                if (age > PopupLifetime || age < 0f)
+                {
+                    popups.RemoveAt(i);
+                    continue;
+                }
+                Vector3 world = popup.World + Vector3.up * (0.4f + age * 0.7f);
+                if (!WorldToGui(cam, world, out Vector2 g)) continue;
+                float pop = age < 0.12f ? Mathf.Lerp(1.8f, 1f, age / 0.12f) : 1f;
+                float alpha = Mathf.Clamp01((PopupLifetime - age) / 0.6f);
+                float size = popup.Size * pop;
+                Matrix4x4 matrix = GUI.matrix;
+                GUI.matrix = matrix * Matrix4x4.TRS(g, Quaternion.identity, new Vector3(size, size, 1f)) * Matrix4x4.TRS(-g, Quaternion.identity, Vector3.one);
+                Shadow(new Rect(g.x - 160f, g.y - 18f, 320f, 36f), popup.Text, prompt, VisualUtil.WithAlpha(popup.Color, alpha));
+                GUI.matrix = matrix;
             }
         }
 
@@ -360,11 +453,14 @@ namespace HumanCrane
             PlayerInteraction interaction = PlayerInteraction.Local;
             if (interaction == null) return;
 
-            string text = interaction.GetPrompt(out Vector3 world);
+            string text = interaction.GetPrompt(out Vector3 world, out bool fixedOnScreen);
             if (text != null)
             {
+                // Prompts for the crane's stations sit at a fixed spot below the crosshair: in the world they landed on
+                // top of the other stations' labels.
                 var anchor = new Vector2(screenW * 0.5f, ReferenceHeight * 0.66f);
-                if (cam != null && WorldToGui(cam, world, out Vector2 g) && g.x > 100f && g.x < screenW - 100f && g.y > 60f && g.y < ReferenceHeight - 60f)
+                if (!fixedOnScreen && cam != null && WorldToGui(cam, world, out Vector2 g) && g.x > 100f && g.x < screenW - 100f &&
+                    g.y > 60f && g.y < ReferenceHeight - 60f)
                 {
                     anchor = g;
                 }
@@ -668,8 +764,7 @@ namespace HumanCrane
         static string TipOverCrew(TipOverRecord record)
         {
             string counterweight;
-            if (record.Counterweight == TipOverRecord.RobotArm) counterweight = $"AUTO {record.CounterweightDistance:0.0} m back";
-            else if (record.Counterweight < 0) counterweight = "nobody";
+            if (record.Counterweight < 0) counterweight = "nobody";
             else
             {
                 counterweight = $"{Who(record.Counterweight)} {record.CounterweightDistance:0.0} m back";
